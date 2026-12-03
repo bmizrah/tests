@@ -87,6 +87,43 @@ export interface Settings {
   goal: FamilyGoal
 }
 
+export interface ShoppingItem {
+  id: string
+  name: string
+  /** Shufersal item code (barcode) when matched to the catalog. */
+  code?: string
+  price?: number
+  unit?: string
+  qty: number
+  addedBy: string
+  addedAt: number
+  /** Ticked off while filling the Shufersal cart. */
+  inCart: boolean
+}
+
+export interface ShoppingOrder {
+  id: string
+  items: { name: string; code?: string; qty: number; price?: number }[]
+  total: number
+  by: string
+  at: number
+}
+
+export interface Shopping {
+  items: ShoppingItem[]
+  orders: ShoppingOrder[]
+}
+
+/** A product from Shufersal's public price-transparency file (online store). */
+export interface Product {
+  code: string
+  name: string
+  manufacturer: string
+  price: number
+  unit: string
+  weighted: boolean
+}
+
 export interface AppState {
   version: 1
   members: Member[]
@@ -95,4 +132,5 @@ export interface AppState {
   rewards: Reward[]
   purchases: Purchase[]
   settings: Settings
+  shopping: Shopping
 }

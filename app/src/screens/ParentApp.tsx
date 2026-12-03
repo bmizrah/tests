@@ -4,8 +4,9 @@ import { children, rotationOwner } from '../lib/game'
 import { useStore } from '../store'
 import type { Member, Task, TaskKind } from '../types'
 import { Family } from './Family'
+import { Shopping } from './Shopping'
 
-type TabId = 'approve' | 'tasks' | 'family'
+type TabId = 'approve' | 'tasks' | 'groceries' | 'family'
 
 const KIND_LABEL: Record<TaskKind, string> = {
   routine: 'שגרה',
@@ -36,11 +37,13 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
       <main className="max-w-xl mx-auto px-4 pt-5">
         {tab === 'approve' && <Approvals />}
         {tab === 'tasks' && <Tasks member={member} />}
+        {tab === 'groceries' && <Shopping member={member} isParent />}
         {tab === 'family' && (<><Family /><GoalEditor /></>)}
       </main>
       <BottomNav active={tab} onChange={setTab} tabs={[
         { id: 'approve', label: 'אישורים', icon: '✔️', badge: pendingCount },
         { id: 'tasks', label: 'משימות', icon: '📋' },
+        { id: 'groceries', label: 'קניות', icon: '🛒', badge: state.shopping.items.length },
         { id: 'family', label: 'משפחה', icon: '🏠' },
       ]} />
     </div>

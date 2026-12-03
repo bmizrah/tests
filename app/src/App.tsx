@@ -1,44 +1,113 @@
 import { useEffect, useState } from 'react'
-import { Avatar } from './components/ui'
+import { Avatar, Sheet, Toast, btnPrimary, inputCls } from './components/ui'
 import { coinsOf, levelInfo, xpOf } from './lib/game'
 import { ChildApp } from './screens/ChildApp'
 import { ParentApp } from './screens/ParentApp'
-import { StoreProvider, useStore } from './store'
+import { StoreProvider, api, useStore } from './store'
+import type { Member } from './types'
 
 const WHO = 'family-app-who'
 
-function Picker({ onPick }: { onPick: (id: string) => void }) {
-  const { state } = useStore()
+function Splash({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-gradient-to-b from-indigo-50 to-white px-4 py-10">
-      <div className="max-w-xl mx-auto">
-        <div className="text-center mb-8">
-          <div className="text-6xl mb-2">🏡</div>
-          <h1 className="text-3xl font-extrabold">הבית שלנו</h1>
-          <p className="text-slate-500 mt-1">מי נכנס?</p>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          {state.members.map((m) => {
-            const lvl = levelInfo(xpOf(state, m.id)).level
-            return (
-              <button key={m.id} onClick={() => onPick(m.id)}
-                className={`bg-white rounded-3xl p-5 border-2 border-transparent shadow-sm flex flex-col items-center gap-2 active:scale-95 transition`}>
-                <Avatar member={m} size="lg" />
-                <span className="font-bold text-lg">{m.name}</span>
-                <span className="text-xs text-slate-500">
-                  {m.role === 'parent' ? 'הורה' : `רמה ${lvl} · 🪙 ${coinsOf(state, m.id)}`}
-                </span>
-              </button>
-            )
-          })}
-        </div>
+    <div className="min-h-screen bg-gradient-to-b from-indigo-50 to-white px-4 py-16">
+      <div className="max-w-sm mx-auto text-center">
+        <div className="text-6xl mb-2">🏡</div>
+        <h1 className="text-3xl font-extrabold mb-6">הבית שלנו</h1>
+        {children}
       </div>
     </div>
   )
 }
 
+/** First visit on a device: the family code. */
+function Login({ onDone }: { onDone: () => void }) {
+  const [code, setCode] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const submit = async () => {
+    setBusy(true)
+    const r = await api<{ error?: string }>('/api/login', { method: 'POST', json: { code } }).catch(() => null)
+    setBusy(false)
+    if (r?.ok) onDone()
+    else setErr(r?.data.error ?? 'אין חיבור לשרת')
+  }
+  return (
+    <Splash>
+      <p className="text-slate-500 mb-4">מכשיר חדש? הקלידו את הקוד המשפחתי</p>
+      <form onSubmit={(e) => { e.preventDefault(); void submit() }} className="grid gap-3">
+        <input className={`${inputCls} text-center text-lg`} type="password" autoComplete="current-password" value={code}
+          onChange={(e) => { setCode(e.target.value); setErr(null) }} placeholder="קוד משפחתי" autoFocus />
+        {err && <div className="text-rose-600 text-sm">{err}</div>}
+        <button className={btnPrimary} disabled={!code || busy}>כניסה</button>
+      </form>
+    </Splash>
+  )
+}
+
+function Fallback({ status, retry }: { status: string; retry: () => void }) {
+  if (status === 'login') return <Login onDone={retry} />
+  if (status === 'offline')
+    return (
+      <Splash>
+        <p className="text-slate-500 mb-4">אין חיבור לשרת הבית. אולי המחשב כבוי?</p>
+        <button className={btnPrimary} onClick={retry}>לנסות שוב</button>
+      </Splash>
+    )
+  return <Splash><p className="text-slate-400">טוען…</p></Splash>
+}
+
+function PinSheet({ member, onClose, onOk }: { member: Member | null; onClose: () => void; onOk: () => void }) {
+  const { enterParent } = useStore()
+  const [pin, setPin] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { setPin(''); setErr(null) }, [member])
+  if (!member) return null
+  const submit = async () => {
+    const e = await enterParent(member.id, pin)
+    if (e) { setErr(e); setPin('') } else onOk()
+  }
+  return (
+    <Sheet open onClose={onClose} title={`🔒 ${member.name} – קוד הורה`}>
+      <form onSubmit={(e) => { e.preventDefault(); void submit() }} className="grid gap-3">
+        <input className={`${inputCls} text-center text-2xl tracking-[.5em]`} inputMode="numeric" type="password" autoComplete="off"
+          value={pin} onChange={(e) => { setPin(e.target.value.replace(/\D/g, '').slice(0, 8)); setErr(null) }} autoFocus />
+        {err && <div className="text-rose-600 text-sm text-center">{err}</div>}
+        <button className={btnPrimary} disabled={pin.length < 4}>כניסה</button>
+      </form>
+    </Sheet>
+  )
+}
+
+function Picker({ onPick }: { onPick: (id: string) => void }) {
+  const { state, parentId } = useStore()
+  const [pinFor, setPinFor] = useState<Member | null>(null)
+  return (
+    <Splash>
+      <p className="text-slate-500 -mt-4 mb-6">מי נכנס?</p>
+      <div className="grid grid-cols-2 gap-3">
+        {state.members.map((m) => {
+          const lvl = levelInfo(xpOf(state, m.id)).level
+          return (
+            <button key={m.id}
+              onClick={() => (m.role === 'parent' && parentId !== m.id ? setPinFor(m) : onPick(m.id))}
+              className="bg-white rounded-3xl p-5 shadow-sm flex flex-col items-center gap-2 active:scale-95 transition">
+              <Avatar member={m} size="lg" />
+              <span className="font-bold text-lg">{m.name}</span>
+              <span className="text-xs text-slate-500">
+                {m.role === 'parent' ? 'הורה 🔒' : `רמה ${lvl} · 🪙 ${coinsOf(state, m.id)}`}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <PinSheet member={pinFor} onClose={() => setPinFor(null)} onOk={() => { onPick(pinFor!.id); setPinFor(null) }} />
+    </Splash>
+  )
+}
+
 function Shell() {
-  const { state } = useStore()
+  const { state, parentId, exitParent, error } = useStore()
   const [who, setWho] = useState<string | null>(() => {
     try { return localStorage.getItem(WHO) } catch { return null }
   })
@@ -47,14 +116,25 @@ function Shell() {
   }, [who])
 
   const member = state.members.find((m) => m.id === who)
-  if (!member) return <Picker onPick={setWho} />
-  const back = () => setWho(null)
-  return member.role === 'parent' ? <ParentApp member={member} onSwitch={back} /> : <ChildApp key={member.id} member={member} onSwitch={back} />
+  // Parent mode expired (or never unlocked on this device) → back to the picker.
+  const locked = member?.role === 'parent' && parentId !== member.id
+  const back = () => {
+    if (member?.role === 'parent') void exitParent()
+    setWho(null)
+  }
+  return (
+    <>
+      <Toast text={error} />
+      {!member || locked ? <Picker onPick={setWho} />
+        : member.role === 'parent' ? <ParentApp member={member} onSwitch={back} />
+        : <ChildApp key={member.id} member={member} onSwitch={back} />}
+    </>
+  )
 }
 
 export default function App() {
   return (
-    <StoreProvider>
+    <StoreProvider fallback={(status, retry) => <Fallback status={status} retry={retry} />}>
       <Shell />
     </StoreProvider>
   )

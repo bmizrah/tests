@@ -19,6 +19,7 @@ const reward = (id: string, title: string, icon: string, cost: number, roles: Re
   ({ id, title, icon, cost, roles })
 
 export function createSeed(): AppState {
+  n = 0 // stable ids (seed-t1…) every time the seed is built
   return {
     version: 1,
     members: [
@@ -55,5 +56,6 @@ export function createSeed(): AppState {
       currencyName: 'מטבעות',
       goal: { title: 'יום בפארק המים', icon: '🌊', target: 1500, since: now },
     },
+    shopping: { items: [], orders: [] },
   }
 }

@@ -1,11 +1,13 @@
 {
-  "name": "app",
+  "name": "bayit-shelanu",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && vite build --ssr server/main.ts --outDir dist-server --emptyOutDir",
+    "setup": "node --disable-warning=ExperimentalWarning dist-server/main.js setup",
+    "start": "node --disable-warning=ExperimentalWarning dist-server/main.js",
     "lint": "oxlint",
     "preview": "vite preview"
   },
@@ -23,5 +25,8 @@
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
+  },
+  "engines": {
+    "node": ">=22.13"
   }
 }

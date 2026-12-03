@@ -5,8 +5,9 @@ import { children, coinsOf, dayKey, homeworkPoints, levelInfo, levelTitle, pendi
 import { MENTOR_POINTS, useStore } from '../store'
 import type { Member } from '../types'
 import { Family } from './Family'
+import { Shopping } from './Shopping'
 
-type TabId = 'home' | 'study' | 'shop' | 'family'
+type TabId = 'home' | 'study' | 'shop' | 'groceries' | 'family'
 
 export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () => void }) {
   const { state, dispatch } = useStore()
@@ -90,13 +91,15 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
         )}
         {tab === 'study' && <Study member={member} skin={skin} card={card} />}
         {tab === 'shop' && <Shop member={member} coins={coins} onBuy={(t) => flash(t)} />}
+        {tab === 'groceries' && <Shopping member={member} isParent={false} />}
         {tab === 'family' && <Family />}
       </main>
 
       <BottomNav dark={teen} active={tab} onChange={setTab} tabs={[
         { id: 'home', label: 'משימות', icon: '✅' },
         { id: 'study', label: 'לימודים', icon: '📚', badge: homeworkOpen },
-        { id: 'shop', label: 'חנות', icon: '🛍️' },
+        { id: 'shop', label: 'פרסים', icon: '🎁' },
+        { id: 'groceries', label: 'קניות', icon: '🛒' },
         { id: 'family', label: 'משפחה', icon: '🏠' },
       ]} />
     </div>

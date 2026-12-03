@@ -1,156 +1,107 @@
-import { createContext, useContext, useEffect, useReducer, type ReactNode } from 'react'
-import { addDays, dayKey, homeworkPoints, periodKey } from './lib/game'
-import { createSeed } from './seed'
-import type { AppState, Completion, FamilyGoal, Task } from './types'
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { reducer, type Action } from './logic/reducer'
+import type { AppState } from './types'
+
+export { MENTOR_POINTS, STUDY_SESSION_POINTS } from './logic/reducer'
 
 /**
- * Storage is local to this device for now. Everything goes through `load`/`save`,
- * so swapping in a shared backend (see docs/DECISIONS.md) touches only this file.
+ * Talks to the family server. Changes are applied on screen immediately, sent to the server,
+ * and every device receives the server's state over a live event stream.
  */
-const KEY = 'family-app-v1'
+type Status = 'loading' | 'login' | 'ready' | 'offline'
 
-function load(): AppState {
-  try {
-    const raw = localStorage.getItem(KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw) as AppState
-      if (parsed.version === 1) return parsed
-    }
-  } catch {
-    /* fall through to seed */
-  }
-  return createSeed()
+interface Store {
+  state: AppState
+  dispatch: (a: Action) => void
+  parentId: string | null
+  enterParent: (memberId: string, pin: string) => Promise<string | null>
+  exitParent: () => Promise<void>
+  error: string | null
 }
 
-function save(state: AppState) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(state))
-  } catch {
-    /* storage unavailable – app still works for this session */
-  }
+const Ctx = createContext<Store | null>(null)
+
+export async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<{ ok: boolean; status: number; data: T }> {
+  const res = await fetch(path, {
+    ...init,
+    credentials: 'same-origin',
+    headers: init?.json !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    body: init?.json !== undefined ? JSON.stringify(init.json) : init?.body,
+  })
+  const data = (await res.json().catch(() => ({}))) as T
+  return { ok: res.ok, status: res.status, data }
 }
 
-const uid = () => (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).slice(0, 12)
+export function StoreProvider({ children, fallback }: { children: ReactNode; fallback: (s: Status, retry: () => void) => ReactNode }) {
+  const [status, setStatus] = useState<Status>('loading')
+  const [state, setState] = useState<AppState | null>(null)
+  const [parentId, setParentId] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const rev = useRef(-1)
+  const [attempt, setAttempt] = useState(0)
 
-export const MENTOR_POINTS = 20
-export const STUDY_SESSION_POINTS = 20
+  useEffect(() => {
+    let es: EventSource | null = null
+    let cancelled = false
+    ;(async () => {
+      try {
+        const me = await api<{ parentId: string | null }>('/api/me')
+        if (cancelled) return
+        if (me.status === 401) return setStatus('login')
+        if (!me.ok) return setStatus('offline')
+        setParentId(me.data.parentId)
+        es = new EventSource('/api/events')
+        es.addEventListener('state', (e) => {
+          const msg = JSON.parse((e as MessageEvent).data) as { rev: number; state: AppState }
+          if (msg.rev >= rev.current) {
+            rev.current = msg.rev
+            setState(msg.state)
+            setStatus('ready')
+          }
+        })
+        es.onerror = async () => {
+          // EventSource reconnects by itself; just check whether we were signed out.
+          const r = await api('/api/me').catch(() => null)
+          if (r?.status === 401) { es?.close(); setStatus('login') }
+        }
+      } catch {
+        if (!cancelled) setStatus('offline')
+      }
+    })()
+    return () => { cancelled = true; es?.close() }
+  }, [attempt])
 
-export type Action =
-  | { type: 'complete'; taskId: string; memberId: string }
-  | { type: 'undo'; completionId: string }
-  | { type: 'mentor'; teenId: string; kidId: string; note: string }
-  | { type: 'review'; completionId: string; approve: boolean }
-  | { type: 'addTask'; task: Omit<Task, 'id' | 'active' | 'createdAt'> }
-  | { type: 'archiveTask'; taskId: string }
-  | { type: 'addTest'; memberId: string; subject: string; date: string }
-  | { type: 'buy'; rewardId: string; memberId: string }
-  | { type: 'grant'; purchaseId: string }
-  | { type: 'cancelPurchase'; purchaseId: string }
-  | { type: 'setGoal'; goal: Omit<FamilyGoal, 'since'>; reset: boolean }
-  | { type: 'reset' }
-
-function reducer(state: AppState, a: Action): AppState {
-  switch (a.type) {
-    case 'complete': {
-      const task = state.tasks.find((t) => t.id === a.taskId)
-      if (!task) return state
-      const pk = periodKey(task)
-      const taken = state.completions.some(
-        (c) => c.taskId === task.id && c.periodKey === pk && c.status !== 'rejected' &&
-          (task.kind === 'bounty' || c.memberId === a.memberId),
-      )
-      if (taken) return state
-      const c: Completion = {
-        id: uid(),
-        taskId: task.id,
-        title: task.title,
-        memberId: a.memberId,
-        periodKey: pk,
-        points: task.kind === 'homework' ? homeworkPoints(task) : task.points,
-        status: task.needsApproval ? 'pending' : 'approved',
-        createdAt: Date.now(),
-      }
-      return { ...state, completions: [...state.completions, c] }
-    }
-    case 'undo':
-      return { ...state, completions: state.completions.filter((c) => c.id !== a.completionId) }
-    case 'mentor': {
-      const c: Completion = {
-        id: uid(),
-        taskId: 'mentor',
-        title: a.note ? `שעת מנטור: ${a.note}` : 'שעת מנטור',
-        memberId: a.teenId,
-        partnerId: a.kidId,
-        periodKey: dayKey(),
-        points: MENTOR_POINTS,
-        status: 'pending',
-        createdAt: Date.now(),
-      }
-      return { ...state, completions: [...state.completions, c] }
-    }
-    case 'review':
-      return {
-        ...state,
-        completions: state.completions.map((c) =>
-          c.id === a.completionId ? { ...c, status: a.approve ? 'approved' : 'rejected' } : c,
-        ),
-      }
-    case 'addTask':
-      return { ...state, tasks: [...state.tasks, { ...a.task, id: uid(), active: true, createdAt: Date.now() }] }
-    case 'archiveTask':
-      return { ...state, tasks: state.tasks.map((t) => (t.id === a.taskId ? { ...t, active: false } : t)) }
-    case 'addTest': {
-      // Split preparation into up to 3 sessions on the days before the test.
-      const today = dayKey()
-      const sessions = [3, 2, 1].map((d) => addDays(a.date, -d)).filter((d) => d >= today)
-      const total = sessions.length
-      const tasks: Task[] = sessions.map((due, i) => ({
-        id: uid(),
-        title: `הכנה למבחן ב${a.subject} (${i + 1}/${total})`,
-        icon: '📖',
-        points: STUDY_SESSION_POINTS,
-        kind: 'homework',
-        recurrence: 'once',
-        assignees: [a.memberId],
-        needsApproval: false,
-        dueDate: due,
-        active: true,
-        createdBy: a.memberId,
-        createdAt: Date.now(),
-      }))
-      return { ...state, tasks: [...state.tasks, ...tasks] }
-    }
-    case 'buy': {
-      const r = state.rewards.find((x) => x.id === a.rewardId)
-      if (!r) return state
-      return {
-        ...state,
-        purchases: [
-          ...state.purchases,
-          { id: uid(), rewardId: r.id, title: r.title, memberId: a.memberId, cost: r.cost, status: 'requested', createdAt: Date.now() },
-        ],
-      }
-    }
-    case 'grant':
-      return { ...state, purchases: state.purchases.map((p) => (p.id === a.purchaseId ? { ...p, status: 'granted' } : p)) }
-    case 'cancelPurchase':
-      return { ...state, purchases: state.purchases.filter((p) => p.id !== a.purchaseId) }
-    case 'setGoal':
-      return {
-        ...state,
-        settings: { ...state.settings, goal: { ...a.goal, since: a.reset ? Date.now() : state.settings.goal.since } },
-      }
-    case 'reset':
-      return createSeed()
+  const flashError = (msg: string) => {
+    setError(msg)
+    setTimeout(() => setError(null), 3000)
   }
-}
 
-const Ctx = createContext<{ state: AppState; dispatch: (a: Action) => void } | null>(null)
+  const dispatch = useCallback((a: Action) => {
+    setState((s) => (s ? reducer(s, a) : s)) // optimistic
+    api<{ error?: string }>('/api/action', { method: 'POST', json: { action: a } })
+      .then((r) => {
+        if (r.status === 401) setStatus('login')
+        else if (!r.ok) {
+          flashError(r.data.error ?? 'הפעולה נכשלה')
+          api<{ rev: number; state: AppState }>('/api/state').then((x) => { if (x.ok) { rev.current = x.data.rev; setState(x.data.state) } })
+        }
+      })
+      .catch(() => flashError('אין חיבור לשרת הבית'))
+  }, [])
 
-export function StoreProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, undefined, load)
-  useEffect(() => save(state), [state])
-  return <Ctx.Provider value={{ state, dispatch }}>{children}</Ctx.Provider>
+  const enterParent = useCallback(async (memberId: string, pin: string) => {
+    const r = await api<{ parentId?: string; error?: string }>('/api/parent', { method: 'POST', json: { memberId, pin } })
+    if (r.ok) { setParentId(memberId); return null }
+    return r.data.error ?? 'שגיאה'
+  }, [])
+
+  const exitParent = useCallback(async () => {
+    setParentId(null)
+    await api('/api/parent', { method: 'DELETE' }).catch(() => {})
+  }, [])
+
+  if (status !== 'ready' || !state) return <>{fallback(status, () => { setStatus('loading'); setAttempt((n) => n + 1) })}</>
+  return <Ctx.Provider value={{ state, dispatch, parentId, enterParent, exitParent, error }}>{children}</Ctx.Provider>
 }
 
 export function useStore() {
