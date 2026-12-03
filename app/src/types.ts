@@ -30,6 +30,8 @@ export interface Task {
   /** For rotation: the rotation order. For bounty: empty = all children. */
   assignees: string[]
   needsApproval: boolean
+  /** Optional per-child points (age-adjusted); falls back to `points`. */
+  pointsFor?: Record<string, number>
   /** YYYY-MM-DD, homework only */
   dueDate?: string
   active: boolean
@@ -82,9 +84,64 @@ export interface FamilyGoal {
   since: number
 }
 
+/** Per-child pocket-money settings (₪ per month). */
+export interface AllowanceSettings {
+  base: number
+  /** Max ₪ per calendar month that can come from converting coins. */
+  bonusCap: number
+  /** Length of a savings deposit, in months. */
+  termMonths: number
+}
+
+export interface WalletSettings {
+  /** Coins per ₪1. */
+  coinsPerShekel: number
+  /** Annual simple interest, e.g. 0.1 = 10%. */
+  annualRate: number
+  /** Max ₪ in open deposits per child. */
+  depositCap: number
+  /** Parent doubles the interest when a deposit is held to the end untouched. */
+  doubleAtEnd: boolean
+  members: Record<string, AllowanceSettings>
+}
+
 export interface Settings {
   currencyName: string
   goal: FamilyGoal
+  wallet: WalletSettings
+}
+
+export type LedgerKind = 'allowance' | 'convert' | 'deposit' | 'withdraw' | 'matured' | 'payout'
+
+/** A line in a child's wallet (₪). The balance is the sum of `amount`. */
+export interface LedgerEntry {
+  id: string
+  memberId: string
+  kind: LedgerKind
+  amount: number
+  /** convert: coins spent */
+  coins?: number
+  /** allowance: YYYY-MM it was credited for */
+  month?: string
+  depositId?: string
+  note?: string
+  by?: string
+  at: number
+}
+
+export interface Deposit {
+  id: string
+  memberId: string
+  principal: number
+  start: number
+  end: number
+  annualRate: number
+  doubleAtEnd: boolean
+  withdrawals: { amount: number; at: number }[]
+  status: 'open' | 'closed'
+  /** ₪ returned to the wallet when closed (matured or fully withdrawn). */
+  paidOut?: number
+  closedAt?: number
 }
 
 export interface ShoppingItem {
@@ -133,4 +190,6 @@ export interface AppState {
   purchases: Purchase[]
   settings: Settings
   shopping: Shopping
+  ledger: LedgerEntry[]
+  deposits: Deposit[]
 }

@@ -4,9 +4,12 @@ import { children, rotationOwner } from '../lib/game'
 import { useStore } from '../store'
 import type { Member, Task, TaskKind } from '../types'
 import { Family } from './Family'
+import { agePack } from '../agePack'
+import { Settings } from './Settings'
 import { Shopping } from './Shopping'
+import { ParentWallets } from './Wallet'
 
-type TabId = 'approve' | 'tasks' | 'groceries' | 'family'
+type TabId = 'approve' | 'tasks' | 'wallets' | 'groceries' | 'family'
 
 const KIND_LABEL: Record<TaskKind, string> = {
   routine: 'שגרה',
@@ -19,6 +22,7 @@ const KIND_LABEL: Record<TaskKind, string> = {
 export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () => void }) {
   const { state } = useStore()
   const [tab, setTab] = useState<TabId>('approve')
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const pendingCount =
     state.completions.filter((c) => c.status === 'pending').length + state.purchases.filter((p) => p.status === 'requested').length
 
@@ -31,18 +35,22 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
             <div className="font-bold text-lg">שלום {member.name}</div>
             <div className="text-sm text-slate-500">מצב הורה</div>
           </div>
+          <button onClick={() => setSettingsOpen(true)} className="w-9 h-9 rounded-full bg-slate-100" aria-label="הגדרות">⚙️</button>
           <button onClick={onSwitch} className="text-xs bg-slate-100 rounded-full px-3 py-1.5">החלפה</button>
         </div>
       </header>
+      {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
       <main className="max-w-xl mx-auto px-4 pt-5">
         {tab === 'approve' && <Approvals />}
         {tab === 'tasks' && <Tasks member={member} />}
+        {tab === 'wallets' && <ParentWallets />}
         {tab === 'groceries' && <Shopping member={member} isParent />}
         {tab === 'family' && (<><Family /><GoalEditor /></>)}
       </main>
       <BottomNav active={tab} onChange={setTab} tabs={[
         { id: 'approve', label: 'אישורים', icon: '✔️', badge: pendingCount },
         { id: 'tasks', label: 'משימות', icon: '📋' },
+        { id: 'wallets', label: 'ארנקים', icon: '💰' },
         { id: 'groceries', label: 'קניות', icon: '🛒', badge: state.shopping.items.length },
         { id: 'family', label: 'משפחה', icon: '🏠' },
       ]} />
@@ -103,7 +111,7 @@ function Approvals() {
 
 function Tasks({ member }: { member: Member }) {
   const { state, dispatch } = useStore()
-  const [open, setOpen] = useState(false)
+  const [editing, setEditing] = useState<Task | 'new' | null>(null)
   const kids = children(state)
   const name = (id: string) => state.members.find((m) => m.id === id)?.name ?? ''
   const groups = (['routine', 'rotation', 'oneoff', 'bounty', 'homework'] as TaskKind[])
@@ -115,22 +123,39 @@ function Tasks({ member }: { member: Member }) {
     if (t.kind === 'bounty') return t.assignees.length ? t.assignees.map(name).join(', ') : 'פתוח לכולם'
     return t.assignees.length === kids.length ? 'כל הילדים' : t.assignees.map(name).join(', ')
   }
+  const pointsLabel = (t: Task) => {
+    const values = [t.points, ...Object.values(t.pointsFor ?? {})]
+    const lo = Math.min(...values), hi = Math.max(...values)
+    return lo === hi ? `+${lo}` : `+${lo}–${hi}`
+  }
+  const addPack = () => {
+    if (!confirm('להוסיף 8 משימות מותאמות גיל? (אפשר לערוך או למחוק כל אחת אחר כך)')) return
+    const teens = kids.filter((k) => k.role === 'teen').map((k) => k.id)
+    const young = kids.filter((k) => k.role === 'kid').map((k) => k.id)
+    dispatch({ type: 'addTasks', tasks: agePack(teens, young, member.id) })
+  }
 
   return (
     <>
-      <button onClick={() => setOpen(true)} className={`${btnPrimary} w-full mb-5`}>+ משימה חדשה</button>
+      <div className="grid grid-cols-2 gap-2 mb-5">
+        <button onClick={() => setEditing('new')} className={btnPrimary}>+ משימה חדשה</button>
+        <button onClick={addPack} className={btnGhost}>✨ משימות לפי גיל</button>
+      </div>
+      <p className="text-xs text-slate-400 -mt-3 mb-4 px-1">לוחצים על משימה כדי לערוך אותה.</p>
       {groups.map(({ k, list }) => (
         <Section key={k} title={KIND_LABEL[k]}>
           <div className="grid gap-2">
             {list.map((t) => (
-              <div key={t.id} className="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3">
-                <span className="text-2xl">{t.icon}</span>
-                <div className="flex-1 min-w-0">
-                  <div className="font-semibold">{t.title} <span className="text-sm font-normal text-slate-500">+{t.points}</span></div>
-                  <div className="text-xs text-slate-500 truncate">
-                    {who(t)}{t.recurrence === 'daily' ? ' · יומי' : t.recurrence === 'weekly' ? ' · שבועי' : ''}{t.needsApproval ? ' · באישור' : ''}{t.dueDate ? ` · עד ${t.dueDate}` : ''}
-                  </div>
-                </div>
+              <div key={t.id} className="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3 overflow-hidden">
+                <button onClick={() => setEditing(t)} className="flex-1 min-w-0 overflow-hidden flex items-center gap-3 text-right">
+                  <span className="text-2xl">{t.icon}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block font-semibold">{t.title} <span className="text-sm font-normal text-slate-500">{pointsLabel(t)}</span></span>
+                    <span className="block text-xs text-slate-500 truncate">
+                      {who(t)}{t.recurrence === 'daily' ? ' · יומי' : t.recurrence === 'weekly' ? ' · שבועי' : ''}{t.needsApproval ? ' · באישור' : ''}{t.dueDate ? ` · עד ${t.dueDate}` : ''}
+                    </span>
+                  </span>
+                </button>
                 <button onClick={() => confirm(`להסיר את "${t.title}"?`) && dispatch({ type: 'archiveTask', taskId: t.id })}
                   className="text-slate-400 text-sm px-2" aria-label="הסרה">🗑️</button>
               </div>
@@ -138,26 +163,49 @@ function Tasks({ member }: { member: Member }) {
           </div>
         </Section>
       ))}
-      <NewTask open={open} onClose={() => setOpen(false)} kids={kids} createdBy={member.id} />
+      {editing && <TaskForm task={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} kids={kids} createdBy={member.id} />}
     </>
   )
 }
 
-const ICONS = ['🧹', '🍽️', '🗑️', '🧺', '🛏️', '🐶', '🌱', '🚗', '🛒', '📚', '🎒', '🧽', '🕯️', '⭐']
+const ICONS = ['🧹', '🍽️', '🗑️', '🧺', '🛏️', '🐶', '🌱', '🚗', '🛒', '📚', '🎒', '🧽', '🕯️', '⭐', '🍳', '🧸', '🚶', '🛍️']
 
-function NewTask({ open, onClose, kids, createdBy }: { open: boolean; onClose: () => void; kids: Member[]; createdBy: string }) {
+/** Create a task, or edit an existing one (`task`). */
+function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: () => void; kids: Member[]; createdBy: string }) {
   const { dispatch } = useStore()
-  const blank = { title: '', icon: '🧹', points: 10, kind: 'oneoff' as Exclude<TaskKind, 'homework'>, recurrence: 'once' as Task['recurrence'], assignees: kids.map((k) => k.id), needsApproval: true }
-  const [f, setF] = useState(blank)
+  const [f, setF] = useState({
+    title: task?.title ?? '',
+    icon: task?.icon ?? '🧹',
+    points: task?.points ?? 10,
+    kind: (task?.kind ?? 'oneoff') as TaskKind,
+    recurrence: task?.recurrence ?? ('once' as Task['recurrence']),
+    assignees: task?.assignees ?? kids.map((k) => k.id),
+    needsApproval: task?.needsApproval ?? true,
+    pointsFor: task?.pointsFor ?? ({} as Record<string, number>),
+  })
+  const [perChild, setPerChild] = useState(!!task?.pointsFor && Object.keys(task.pointsFor).length > 0)
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }))
   const toggle = (id: string) => set('assignees', f.assignees.includes(id) ? f.assignees.filter((x) => x !== id) : [...f.assignees, id])
-  const close = () => { setF(blank); onClose() }
+  const homework = f.kind === 'homework'
 
-  const setKind = (kind: typeof f.kind) =>
+  const setKind = (kind: TaskKind) =>
     setF((p) => ({ ...p, kind, recurrence: kind === 'routine' || kind === 'rotation' ? (p.recurrence === 'once' ? 'daily' : p.recurrence) : 'once' }))
 
+  // Per-child points only for children who can actually do it; equal-to-base values are dropped.
+  const relevant = f.kind === 'bounty' && f.assignees.length === 0 ? kids.map((k) => k.id) : f.assignees
+  const pointsFor = perChild
+    ? Object.fromEntries(relevant.map((id) => [id, f.pointsFor[id] ?? f.points] as const).filter(([, v]) => v !== f.points))
+    : undefined
+
+  const save = () => {
+    const data = { ...f, title: f.title.trim(), pointsFor: pointsFor && Object.keys(pointsFor).length ? pointsFor : undefined }
+    if (task) dispatch({ type: 'updateTask', taskId: task.id, patch: data })
+    else dispatch({ type: 'addTask', task: { ...data, createdBy } })
+    onClose()
+  }
+
   return (
-    <Sheet open={open} onClose={close} title="משימה חדשה">
+    <Sheet open onClose={onClose} title={task ? 'עריכת משימה' : 'משימה חדשה'}>
       <Field label="מה המשימה?">
         <input className={inputCls} value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="למשל: להאכיל את הכלב" />
       </Field>
@@ -168,14 +216,16 @@ function NewTask({ open, onClose, kids, createdBy }: { open: boolean; onClose: (
           ))}
         </div>
       </Field>
-      <Field label="סוג">
-        <select className={inputCls} value={f.kind} onChange={(e) => setKind(e.target.value as typeof f.kind)}>
-          <option value="oneoff">{KIND_LABEL.oneoff}</option>
-          <option value="routine">{KIND_LABEL.routine} – לכל ילד שנבחר</option>
-          <option value="rotation">{KIND_LABEL.rotation} – מתחלפת כל שבוע</option>
-          <option value="bounty">{KIND_LABEL.bounty} – הראשון לוקח</option>
-        </select>
-      </Field>
+      {!homework && (
+        <Field label="סוג">
+          <select className={inputCls} value={f.kind} onChange={(e) => setKind(e.target.value as TaskKind)}>
+            <option value="oneoff">{KIND_LABEL.oneoff}</option>
+            <option value="routine">{KIND_LABEL.routine} – לכל ילד שנבחר</option>
+            <option value="rotation">{KIND_LABEL.rotation} – מתחלפת כל שבוע</option>
+            <option value="bounty">{KIND_LABEL.bounty} – הראשון לוקח</option>
+          </select>
+        </Field>
+      )}
       {(f.kind === 'routine' || f.kind === 'rotation') && (
         <Field group label="תדירות">
           <div className="grid grid-cols-2 gap-2">
@@ -187,34 +237,56 @@ function NewTask({ open, onClose, kids, createdBy }: { open: boolean; onClose: (
           </div>
         </Field>
       )}
-      <Field group label={f.kind === 'rotation' ? 'מי בסבב (לפי סדר הלחיצה)' : f.kind === 'bounty' ? 'למי פתוח (ריק = לכולם)' : 'למי'}>
-        <div className="flex gap-2 flex-wrap">
-          {kids.map((k) => {
-            const idx = f.assignees.indexOf(k.id)
-            return (
-              <button key={k.id} onClick={() => toggle(k.id)}
-                className={`flex items-center gap-2 rounded-full pl-3 pr-1 py-1 border ${idx >= 0 ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 opacity-60'}`}>
-                <Avatar member={k} size="sm" /> {k.name}{f.kind === 'rotation' && idx >= 0 ? ` (${idx + 1})` : ''}
-              </button>
-            )
-          })}
-        </div>
-      </Field>
+      {!homework && (
+        <Field group label={f.kind === 'rotation' ? 'מי בסבב (לפי סדר הלחיצה)' : f.kind === 'bounty' ? 'למי פתוח (ריק = לכולם)' : 'למי'}>
+          <div className="flex gap-2 flex-wrap">
+            {kids.map((k) => {
+              const idx = f.assignees.indexOf(k.id)
+              return (
+                <button key={k.id} onClick={() => toggle(k.id)}
+                  className={`flex items-center gap-2 rounded-full pl-3 pr-1 py-1 border ${idx >= 0 ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 opacity-60'}`}>
+                  <Avatar member={k} size="sm" /> {k.name}{f.kind === 'rotation' && idx >= 0 ? ` (${idx + 1})` : ''}
+                </button>
+              )
+            })}
+          </div>
+        </Field>
+      )}
       <Field label={`נקודות: ${f.points}`}>
         <input type="range" min={5} max={100} step={5} value={f.points} onChange={(e) => set('points', Number(e.target.value))} className="w-full accent-indigo-600" />
       </Field>
+      {!homework && relevant.length > 1 && (
+        <div className="mb-4">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={perChild} onChange={(e) => setPerChild(e.target.checked)} className="w-5 h-5 accent-indigo-600" />
+            <span>ניקוד שונה לכל ילד (לפי גיל)</span>
+          </label>
+          {perChild && (
+            <div className="grid grid-cols-2 gap-2 mt-2">
+              {relevant.map((id) => {
+                const k = kids.find((x) => x.id === id)
+                if (!k) return null
+                return (
+                  <label key={id} className="flex items-center gap-2 bg-slate-50 rounded-xl p-2">
+                    <Avatar member={k} size="sm" />
+                    <span className="flex-1 text-sm">{k.name}</span>
+                    <input type="number" min={0} step={5} className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center"
+                      value={f.pointsFor[id] ?? f.points}
+                      onChange={(e) => set('pointsFor', { ...f.pointsFor, [id]: Math.max(0, Number(e.target.value) || 0) })} />
+                  </label>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
       <label className="flex items-center gap-2 mb-5">
         <input type="checkbox" checked={f.needsApproval} onChange={(e) => set('needsApproval', e.target.checked)} className="w-5 h-5 accent-indigo-600" />
         <span>דורש אישור הורה</span>
       </label>
       <div className="flex gap-2">
-        <button className={`${btnPrimary} flex-1`}
-          disabled={!f.title.trim() || (f.kind !== 'bounty' && f.assignees.length === 0)}
-          onClick={() => {
-            dispatch({ type: 'addTask', task: { ...f, title: f.title.trim(), createdBy } })
-            close()
-          }}>שמירה</button>
-        <button className={btnGhost} onClick={close}>ביטול</button>
+        <button className={`${btnPrimary} flex-1`} disabled={!f.title.trim() || (f.kind !== 'bounty' && f.assignees.length === 0)} onClick={save}>שמירה</button>
+        <button className={btnGhost} onClick={onClose}>ביטול</button>
       </div>
     </Sheet>
   )

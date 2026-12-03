@@ -13,8 +13,10 @@ The user is new to Claude Code: explain steps simply, in Hebrew, one step at a t
 ## Layout
 - `app/src` – React + TypeScript + Vite + Tailwind PWA, Hebrew RTL
   - `logic/reducer.ts` – all state changes; shared by browser (optimistic) and server (authoritative). `requiresParent` decides which actions need a parent PIN.
-  - `lib/game.ts` – points, levels, streaks, chore rotation
-  - `screens/` – ChildApp (kid/teen skins), ParentApp, Family, Shopping
+  - `lib/game.ts` – points, levels, streaks, chore rotation; `taskPoints` = per-child (age-adjusted) points
+  - `lib/wallet.ts` – pocket money + savings deposit math ("bank of dad": daily simple interest, doubled if untouched to the end)
+  - `agePack.ts` – age-appropriate task pack parents can add
+  - `screens/` – ChildApp (kid/teen skins), ParentApp, Family, Shopping, Wallet (kid money + parent wallets), Settings (parents)
 - `app/server` – Node (≥22.13) HTTP server: SQLite (`node:sqlite`) in `app/data`, Server-Sent Events for live sync, family code + parent PIN auth, daily Shufersal catalog sync
 - `docs/DECISIONS.md` – product/tech decision log. **Update it whenever a decision is made.**
 - `docs/SERVER.md` – install/hosting guide for the laptop

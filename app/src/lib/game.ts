@@ -1,4 +1,5 @@
 import type { AppState, Completion, Member, Reward, Task } from '../types'
+import { coinsConverted } from './wallet'
 
 // ---------- dates (local time, weeks start on Sunday as in Israel) ----------
 
@@ -103,6 +104,9 @@ export function tasksFor(state: AppState, member: Member, d = new Date()) {
   return { routine, chores, homework, bounties }
 }
 
+/** Points this child gets for the task (per-child override for age-adjusted tasks). */
+export const taskPoints = (task: Task, memberId: string) => task.pointsFor?.[memberId] ?? task.points
+
 /** Homework: full points when done by the due date, a smaller amount when late. Rewards the habit, not the grade. */
 export function homeworkPoints(task: Task, today = dayKey()): number {
   if (!task.dueDate) return task.points
@@ -122,7 +126,9 @@ export function spentOf(state: AppState, memberId: string): number {
   return state.purchases.reduce((s, p) => (p.memberId === memberId ? s + p.cost : s), 0)
 }
 
-export const coinsOf = (state: AppState, memberId: string) => xpOf(state, memberId) - spentOf(state, memberId)
+/** Coins = XP earned − rewards bought − coins converted to ₪. */
+export const coinsOf = (state: AppState, memberId: string) =>
+  xpOf(state, memberId) - spentOf(state, memberId) - coinsConverted(state, memberId)
 
 export function pendingOf(state: AppState, memberId: string): number {
   return state.completions.reduce(

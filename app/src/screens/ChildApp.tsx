@@ -1,11 +1,12 @@
 import { useState, type ReactNode } from 'react'
 import { TaskCard, type Skin } from '../components/TaskCard'
 import { Avatar, Bar, BottomNav, Empty, Field, Section, Sheet, Toast, btnGhost, btnPrimary, inputCls, pal } from '../components/ui'
-import { children, coinsOf, dayKey, homeworkPoints, levelInfo, levelTitle, pendingOf, rewardsFor, streakOf, tasksFor, weekCompare, xpOf, type TodayItem } from '../lib/game'
+import { children, coinsOf, dayKey, homeworkPoints, taskPoints, levelInfo, levelTitle, pendingOf, rewardsFor, streakOf, tasksFor, weekCompare, xpOf, type TodayItem } from '../lib/game'
 import { MENTOR_POINTS, useStore } from '../store'
 import type { Member } from '../types'
 import { Family } from './Family'
 import { Shopping } from './Shopping'
+import { KidMoney } from './Wallet'
 
 type TabId = 'home' | 'study' | 'shop' | 'groceries' | 'family'
 
@@ -30,7 +31,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
   const lists = tasksFor(state, member)
 
   const doTask = (item: TodayItem) => {
-    const pts = item.task.kind === 'homework' ? homeworkPoints(item.task) : item.task.points
+    const pts = item.task.kind === 'homework' ? homeworkPoints(item.task) : taskPoints(item.task, member.id)
     dispatch({ type: 'complete', taskId: item.task.id, memberId: member.id })
     if (item.task.needsApproval) flash('נשלח לאישור ⏳')
     else {
@@ -39,7 +40,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
     }
   }
   const card = (item: TodayItem) => (
-    <TaskCard key={item.task.id} item={item} skin={skin} currency={cur} onDo={() => doTask(item)}
+    <TaskCard key={item.task.id} item={item} skin={skin} currency={cur} memberId={member.id} onDo={() => doTask(item)}
       onUndo={() => item.done && dispatch({ type: 'undo', completionId: item.done.id })} />
   )
 
@@ -90,7 +91,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
           </>
         )}
         {tab === 'study' && <Study member={member} skin={skin} card={card} />}
-        {tab === 'shop' && <Shop member={member} coins={coins} onBuy={(t) => flash(t)} />}
+        {tab === 'shop' && <MoneyTab member={member} coins={coins} onBuy={(t) => flash(t)} />}
         {tab === 'groceries' && <Shopping member={member} isParent={false} />}
         {tab === 'family' && <Family />}
       </main>
@@ -98,7 +99,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
       <BottomNav dark={teen} active={tab} onChange={setTab} tabs={[
         { id: 'home', label: 'משימות', icon: '✅' },
         { id: 'study', label: 'לימודים', icon: '📚', badge: homeworkOpen },
-        { id: 'shop', label: 'פרסים', icon: '🎁' },
+        { id: 'shop', label: 'ארנק', icon: '💰' },
         { id: 'groceries', label: 'קניות', icon: '🛒' },
         { id: 'family', label: 'משפחה', icon: '🏠' },
       ]} />
@@ -206,6 +207,22 @@ function Study({ member, skin, card }: { member: Member; skin: Skin; card: (i: T
           <button className={btnGhost} onClick={close}>ביטול</button>
         </div>
       </Sheet>
+    </>
+  )
+}
+
+/** Rewards (spend coins) and real money (wallet + savings) live together: one place for "what my effort buys". */
+function MoneyTab({ member, coins, onBuy }: { member: Member; coins: number; onBuy: (msg: string) => void }) {
+  const [view, setView] = useState<'rewards' | 'money'>('money')
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-1 p-1 mb-5 bg-slate-200/70 rounded-2xl">
+        {([['money', '₪ כסף וחיסכון'], ['rewards', '🎁 פרסים']] as const).map(([id, label]) => (
+          <button key={id} onClick={() => setView(id)}
+            className={`rounded-xl py-2 font-semibold text-sm ${view === id ? 'bg-white shadow-sm' : 'text-slate-500'}`}>{label}</button>
+        ))}
+      </div>
+      {view === 'money' ? <KidMoney member={member} /> : <Shop member={member} coins={coins} onBuy={onBuy} />}
     </>
   )
 }

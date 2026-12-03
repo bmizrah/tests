@@ -3,9 +3,12 @@
  * the browser applies an action immediately (snappy UI), the server applies the
  * same action authoritatively, saves it, and broadcasts the result to every device.
  */
-import { addDays, dayKey, homeworkPoints, periodKey } from '../lib/game'
-import { createSeed } from '../seed'
-import type { AppState, Completion, FamilyGoal, ShoppingItem, Task } from '../types'
+import { addDays, coinsOf, dayKey, homeworkPoints, periodKey, taskPoints } from '../lib/game'
+import {
+  addMonths, allowancePaid, closeNowAmount, convertedInMonth, depositBalance, isMatured, payoutAtEnd, round2, savingsTotal, walletBalance,
+} from '../lib/wallet'
+import { createSeed, defaultWallet } from '../seed'
+import type { AppState, Completion, FamilyGoal, LedgerEntry, Reward, ShoppingItem, Task, WalletSettings } from '../types'
 
 export const MENTOR_POINTS = 20
 export const STUDY_SESSION_POINTS = 20
@@ -32,11 +35,37 @@ export type Action =
   | { type: 'shopRemove'; id: string }
   | { type: 'shopToggleCart'; id: string }
   | { type: 'shopCheckout'; memberId: string }
+  // editing (parents)
+  | { type: 'updateTask'; taskId: string; patch: Partial<Omit<Task, 'id' | 'createdAt' | 'createdBy'>> }
+  | { type: 'addTasks'; tasks: Omit<Task, 'id' | 'active' | 'createdAt'>[] }
+  | { type: 'upsertReward'; reward: Omit<Reward, 'id'> & { id?: string } }
+  | { type: 'removeReward'; rewardId: string }
+  | { type: 'setSettings'; currencyName?: string; wallet?: WalletSettings }
+  // wallet & savings
+  | { type: 'payAllowance'; month: string; by: string }
+  | { type: 'payout'; memberId: string; amount: number; note?: string; by: string }
+  | { type: 'convertCoins'; memberId: string; coins: number }
+  | { type: 'deposit'; memberId: string; amount: number }
+  | { type: 'depositWithdraw'; depositId: string; amount: number }
+  | { type: 'depositClaim'; depositId: string }
 
 /** Actions only a parent (signed in with a PIN) may perform. */
 export const PARENT_ONLY: ReadonlySet<Action['type']> = new Set([
   'review', 'archiveTask', 'grant', 'cancelPurchase', 'setGoal', 'reset', 'shopToggleCart', 'shopCheckout',
+  'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings', 'payAllowance', 'payout',
 ])
+
+/** Every action type – the server rejects anything else. */
+export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>([
+  'complete', 'undo', 'mentor', 'review', 'addTask', 'archiveTask', 'addTest', 'buy', 'grant', 'cancelPurchase',
+  'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout',
+  'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
+  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'depositClaim',
+])
+
+const money = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? round2(n) : 0)
+
+const entry = (e: Omit<LedgerEntry, 'id' | 'at'>): LedgerEntry => ({ ...e, id: uid(), at: Date.now() })
 
 /** addTask is parent-only, except a child adding their own homework. */
 export function requiresParent(a: Action): boolean {
@@ -46,7 +75,13 @@ export function requiresParent(a: Action): boolean {
 
 /** Bring older saved states up to the current shape. */
 export function migrate(s: AppState): AppState {
-  return { ...s, shopping: s.shopping ?? { items: [], orders: [] } }
+  return {
+    ...s,
+    shopping: s.shopping ?? { items: [], orders: [] },
+    ledger: s.ledger ?? [],
+    deposits: s.deposits ?? [],
+    settings: { ...s.settings, wallet: s.settings.wallet ?? defaultWallet() },
+  }
 }
 
 export function reducer(state: AppState, a: Action): AppState {
@@ -66,7 +101,7 @@ export function reducer(state: AppState, a: Action): AppState {
         title: task.title,
         memberId: a.memberId,
         periodKey: pk,
-        points: task.kind === 'homework' ? homeworkPoints(task) : task.points,
+        points: task.kind === 'homework' ? homeworkPoints(task) : taskPoints(task, a.memberId),
         status: task.needsApproval ? 'pending' : 'approved',
         createdAt: Date.now(),
       }
@@ -187,6 +222,99 @@ export function reducer(state: AppState, a: Action): AppState {
       return {
         ...state,
         shopping: { items: state.shopping.items.filter((i) => !i.inCart), orders: [...state.shopping.orders, order] },
+      }
+    }
+
+    // ---------- editing ----------
+    case 'updateTask':
+      return { ...state, tasks: state.tasks.map((t) => (t.id === a.taskId ? { ...t, ...a.patch } : t)) }
+    case 'addTasks':
+      return { ...state, tasks: [...state.tasks, ...a.tasks.map((t) => ({ ...t, id: uid(), active: true, createdAt: Date.now() }))] }
+    case 'upsertReward': {
+      const { id, ...rest } = a.reward
+      if (!rest.title?.trim() || !(rest.cost > 0)) return state
+      return id && state.rewards.some((r) => r.id === id)
+        ? { ...state, rewards: state.rewards.map((r) => (r.id === id ? { ...r, ...rest } : r)) }
+        : { ...state, rewards: [...state.rewards, { ...rest, id: uid() }] }
+    }
+    case 'removeReward':
+      return { ...state, rewards: state.rewards.filter((r) => r.id !== a.rewardId) }
+    case 'setSettings':
+      return {
+        ...state,
+        settings: {
+          ...state.settings,
+          ...(a.currencyName?.trim() ? { currencyName: a.currencyName.trim() } : {}),
+          ...(a.wallet ? { wallet: a.wallet } : {}),
+        },
+      }
+
+    // ---------- wallet & savings ----------
+    case 'payAllowance': {
+      // Credit this month's base pocket money to every child who hasn't had it yet.
+      const credits = Object.entries(state.settings.wallet.members)
+        .filter(([id, m]) => m.base > 0 && !allowancePaid(state, id, a.month) && state.members.some((x) => x.id === id))
+        .map(([id, m]) => entry({ memberId: id, kind: 'allowance', amount: round2(m.base), month: a.month, by: a.by }))
+      return credits.length ? { ...state, ledger: [...state.ledger, ...credits] } : state
+    }
+    case 'payout': {
+      // Parent hands over real money (cash / Bit) – leaves the wallet.
+      const amount = money(a.amount)
+      if (!amount || amount > walletBalance(state, a.memberId)) return state
+      return { ...state, ledger: [...state.ledger, entry({ memberId: a.memberId, kind: 'payout', amount: -amount, note: a.note, by: a.by })] }
+    }
+    case 'convertCoins': {
+      const w = state.settings.wallet
+      const coins = Math.floor(a.coins)
+      const amount = round2(coins / w.coinsPerShekel)
+      const cap = w.members[a.memberId]?.bonusCap ?? 0
+      if (!(coins > 0) || coins > coinsOf(state, a.memberId) || amount + convertedInMonth(state, a.memberId) > cap + 1e-9) return state
+      return { ...state, ledger: [...state.ledger, entry({ memberId: a.memberId, kind: 'convert', amount, coins })] }
+    }
+    case 'deposit': {
+      const w = state.settings.wallet
+      const amount = money(a.amount)
+      const term = w.members[a.memberId]?.termMonths
+      if (!amount || !term || amount > walletBalance(state, a.memberId) || savingsTotal(state, a.memberId) + amount > w.depositCap) return state
+      const now = Date.now()
+      const id = uid()
+      return {
+        ...state,
+        deposits: [...state.deposits, {
+          id, memberId: a.memberId, principal: amount, start: now, end: addMonths(now, term),
+          annualRate: w.annualRate, doubleAtEnd: w.doubleAtEnd, withdrawals: [], status: 'open',
+        }],
+        ledger: [...state.ledger, entry({ memberId: a.memberId, kind: 'deposit', amount: -amount, depositId: id })],
+      }
+    }
+    case 'depositWithdraw': {
+      const d = state.deposits.find((x) => x.id === a.depositId && x.status === 'open')
+      const amount = money(a.amount)
+      if (!d || !amount || isMatured(d)) return state
+      const bal = depositBalance(d)
+      if (amount >= bal) {
+        // Everything out early: balance + interest so far, no doubling.
+        const paid = closeNowAmount(d)
+        return {
+          ...state,
+          deposits: state.deposits.map((x) => (x.id === d.id ? { ...x, status: 'closed', paidOut: paid, closedAt: Date.now() } : x)),
+          ledger: [...state.ledger, entry({ memberId: d.memberId, kind: 'withdraw', amount: paid, depositId: d.id, note: 'סגירה מוקדמת' })],
+        }
+      }
+      return {
+        ...state,
+        deposits: state.deposits.map((x) => (x.id === d.id ? { ...x, withdrawals: [...x.withdrawals, { amount, at: Date.now() }] } : x)),
+        ledger: [...state.ledger, entry({ memberId: d.memberId, kind: 'withdraw', amount, depositId: d.id })],
+      }
+    }
+    case 'depositClaim': {
+      const d = state.deposits.find((x) => x.id === a.depositId && x.status === 'open')
+      if (!d || !isMatured(d)) return state
+      const { total, doubled } = payoutAtEnd(d)
+      return {
+        ...state,
+        deposits: state.deposits.map((x) => (x.id === d.id ? { ...x, status: 'closed', paidOut: total, closedAt: Date.now() } : x)),
+        ledger: [...state.ledger, entry({ memberId: d.memberId, kind: 'matured', amount: total, depositId: d.id, note: doubled ? 'כולל הכפלה' : undefined })],
       }
     }
   }

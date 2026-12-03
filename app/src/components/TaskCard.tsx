@@ -1,4 +1,4 @@
-import { dayKey, daysUntil, hebrewDay, homeworkPoints, type TodayItem } from '../lib/game'
+import { dayKey, daysUntil, hebrewDay, homeworkPoints, taskPoints, type TodayItem } from '../lib/game'
 
 export type Skin = 'kid' | 'teen'
 
@@ -10,8 +10,9 @@ function dueLabel(due: string) {
   return { text: `ל${hebrewDay(due)} (עוד ${d} ימים)`, cls: 'text-slate-500' }
 }
 
-export function TaskCard({ item, skin, onDo, onUndo, currency }: {
+export function TaskCard({ item, skin, onDo, onUndo, currency, memberId }: {
   item: TodayItem
+  memberId: string
   skin: Skin
   onDo: () => void
   onUndo?: () => void
@@ -20,7 +21,7 @@ export function TaskCard({ item, skin, onDo, onUndo, currency }: {
   const { task, done } = item
   const pending = done?.status === 'pending'
   const approved = done?.status === 'approved'
-  const pts = task.kind === 'homework' ? homeworkPoints(task) : task.points
+  const pts = task.kind === 'homework' ? homeworkPoints(task) : taskPoints(task, memberId)
   const canUndo = done && (pending || (!task.needsApproval && dayKey(new Date(done.createdAt)) === dayKey()))
   const kid = skin === 'kid'
 

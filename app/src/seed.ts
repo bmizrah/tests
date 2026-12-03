@@ -1,4 +1,4 @@
-import type { AppState, Reward, Task } from './types'
+import type { AppState, Reward, Task, WalletSettings } from './types'
 
 const now = Date.now()
 const KIDS = ['gal', 'bar', 'shai', 'harel']
@@ -17,6 +17,22 @@ const routine = (title: string, icon: string, points: number) =>
 
 const reward = (id: string, title: string, icon: string, cost: number, roles: Reward['roles'] = ['teen', 'kid']): Reward =>
   ({ id, title, icon, cost, roles })
+
+/** Approved defaults (docs/DECISIONS.md, W3–W10); parents can change them in Settings. */
+export function defaultWallet(): WalletSettings {
+  return {
+    coinsPerShekel: 10,
+    annualRate: 0.1,
+    depositCap: 500,
+    doubleAtEnd: true,
+    members: {
+      gal: { base: 200, bonusCap: 100, termMonths: 6 },
+      bar: { base: 200, bonusCap: 100, termMonths: 6 },
+      shai: { base: 50, bonusCap: 30, termMonths: 3 },
+      harel: { base: 40, bonusCap: 30, termMonths: 3 },
+    },
+  }
+}
 
 export function createSeed(): AppState {
   n = 0 // stable ids (seed-t1…) every time the seed is built
@@ -55,7 +71,10 @@ export function createSeed(): AppState {
     settings: {
       currencyName: 'מטבעות',
       goal: { title: 'יום בפארק המים', icon: '🌊', target: 1500, since: now },
+      wallet: defaultWallet(),
     },
     shopping: { items: [], orders: [] },
+    ledger: [],
+    deposits: [],
   }
 }
