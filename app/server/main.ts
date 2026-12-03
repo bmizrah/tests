@@ -159,6 +159,21 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     }
     case 'GET /api/products/status':
       return send(res, 200, catalogStatus())
+    case 'POST /api/sandbox': {
+      // Test mode: start = snapshot the real state; end = return to the snapshot (or keep what happened).
+      if (!session.parentId) return send(res, 403, { error: 'רק הורה' })
+      const { action, restore } = await readJson(req)
+      if (action === 'start' && !state.sandbox) {
+        kvSet('snapshot', state)
+        commit({ ...state, sandbox: { startedAt: Date.now(), by: session.parentId, daysAdvanced: 0 } })
+      } else if (action === 'end' && state.sandbox) {
+        const snap = kvGet<AppState>('snapshot')
+        const { sandbox: _drop, ...current } = state
+        void _drop
+        commit(restore !== false && snap ? migrate(snap) : current)
+      } else return send(res, 400, { error: 'פעולה לא תקינה' })
+      return send(res, 200, { ok: true })
+    }
     case 'POST /api/products/refresh':
       if (!session.parentId) return send(res, 403, { error: 'רק הורה' })
       return send(res, 200, await syncCatalog())
@@ -202,6 +217,13 @@ function start() {
   })
   // Keep SSE connections alive through tunnels/proxies.
   setInterval(() => { for (const c of clients) c.write(': ping\n\n') }, 25_000).unref()
+  server.on('error', (e: NodeJS.ErrnoException) => {
+    if (e.code === 'EADDRINUSE') {
+      console.error(`\n⚠️  השרת כבר רץ (פורט ${PORT} תפוס) – כנראה ברקע.\n   לעצירה: scripts\\windows\\stop.cmd   |   למצב: scripts\\windows\\status.cmd\n`)
+      process.exit(1)
+    }
+    throw e
+  })
   server.listen(PORT, HOST, () => {
     console.log(`\n🏡 הבית שלנו פועל: http://localhost:${PORT}\n`)
     scheduleCatalogSync()

@@ -7,6 +7,7 @@ import { Family } from './Family'
 import { agePack } from '../agePack'
 import { Settings } from './Settings'
 import { Shopping } from './Shopping'
+import { Testing } from './Testing'
 import { ParentWallets } from './Wallet'
 
 type TabId = 'approve' | 'tasks' | 'wallets' | 'groceries' | 'family'
@@ -45,7 +46,7 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
         {tab === 'tasks' && <Tasks member={member} />}
         {tab === 'wallets' && <ParentWallets />}
         {tab === 'groceries' && <Shopping member={member} isParent />}
-        {tab === 'family' && (<><Family /><GoalEditor /></>)}
+        {tab === 'family' && (<><Family /><GoalEditor /><Testing /></>)}
       </main>
       <BottomNav active={tab} onChange={setTab} tabs={[
         { id: 'approve', label: 'אישורים', icon: '✔️', badge: pendingCount },
@@ -302,9 +303,6 @@ function GoalEditor() {
   return (
     <div className="grid gap-2 mb-6">
       <button className={btnGhost} onClick={() => setOpen(true)}>🎯 עריכת המטרה המשפחתית</button>
-      <button className="text-xs text-slate-400 py-2" onClick={() => confirm('לאפס את כל הנתונים לנתוני ההתחלה?') && dispatch({ type: 'reset' })}>
-        איפוס נתוני הדגמה
-      </button>
       <Sheet open={open} onClose={() => setOpen(false)} title="המטרה המשפחתית">
         <Field label="מה המטרה?"><input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
         <Field label="אימוג'י"><input className={inputCls} value={icon} onChange={(e) => setIcon(e.target.value)} /></Field>

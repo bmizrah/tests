@@ -8,7 +8,8 @@ The user is new to Claude Code: explain steps simply, in Hebrew, one step at a t
 - Server runs on the family's Windows laptop, from the `bayit\app` folder of a local clone.
 - Exposed to the family via **Tailscale Funnel** on port 8787 (never store the URL in the repo).
 - On that laptop PowerShell blocks `npm.ps1` → always tell the user to use **`npm.cmd`**.
-- Deploying a change on the laptop: `git pull` → `npm.cmd run build` → Ctrl+C in the server window → `npm.cmd start`.
+- Server control on the laptop: double-click files in `app\scripts\windows\` (`update.cmd` = pull+install+build+restart, `status.cmd`, `restart.cmd`, `install-autostart.cmd` = Task Scheduler task `BayitServer`, runs hidden at logon, log in `app\data\server.log`).
+- Test mode for playing with the kids: parent → Family tab → 🧪 (server snapshot + restore, time travel for deposits, reset activity).
 
 ## Layout
 - `app/src` – React + TypeScript + Vite + Tailwind PWA, Hebrew RTL

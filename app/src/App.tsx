@@ -125,6 +125,11 @@ function Shell() {
   return (
     <>
       <Toast text={error} />
+      {state.sandbox && (
+        <div className="sticky top-0 z-20 bg-amber-400 text-amber-950 text-center text-sm font-semibold py-1.5 px-3">
+          🧪 מצב ניסיון – בסוף הכול יכול לחזור לאיך שהיה
+        </div>
+      )}
       {!member || locked ? <Picker onPick={setWho} />
         : member.role === 'parent' ? <ParentApp member={member} onSwitch={back} />
         : <ChildApp key={member.id} member={member} onSwitch={back} />}

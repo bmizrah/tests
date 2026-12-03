@@ -192,4 +192,6 @@ export interface AppState {
   shopping: Shopping
   ledger: LedgerEntry[]
   deposits: Deposit[]
+  /** Set while the family is in test mode – the server keeps a snapshot to return to. */
+  sandbox?: { startedAt: number; by: string; daysAdvanced: number }
 }

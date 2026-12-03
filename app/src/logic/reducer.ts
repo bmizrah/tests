@@ -48,11 +48,15 @@ export type Action =
   | { type: 'deposit'; memberId: string; amount: number }
   | { type: 'depositWithdraw'; depositId: string; amount: number }
   | { type: 'depositClaim'; depositId: string }
+  // testing
+  | { type: 'resetActivity' }
+  | { type: 'timeTravel'; days: number }
 
 /** Actions only a parent (signed in with a PIN) may perform. */
 export const PARENT_ONLY: ReadonlySet<Action['type']> = new Set([
   'review', 'archiveTask', 'grant', 'cancelPurchase', 'setGoal', 'reset', 'shopToggleCart', 'shopCheckout',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings', 'payAllowance', 'payout',
+  'resetActivity', 'timeTravel',
 ])
 
 /** Every action type – the server rejects anything else. */
@@ -61,6 +65,7 @@ export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>
   'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
   'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'depositClaim',
+  'resetActivity', 'timeTravel',
 ])
 
 const money = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? round2(n) : 0)
@@ -176,7 +181,8 @@ export function reducer(state: AppState, a: Action): AppState {
         settings: { ...state.settings, goal: { ...a.goal, since: a.reset ? Date.now() : state.settings.goal.since } },
       }
     case 'reset':
-      return createSeed()
+      // Keep the test-mode flag so a reset inside test mode can still be undone.
+      return { ...createSeed(), sandbox: state.sandbox }
 
     // ---------- shopping ----------
     case 'shopAdd': {
@@ -315,6 +321,33 @@ export function reducer(state: AppState, a: Action): AppState {
         ...state,
         deposits: state.deposits.map((x) => (x.id === d.id ? { ...x, status: 'closed', paidOut: total, closedAt: Date.now() } : x)),
         ledger: [...state.ledger, entry({ memberId: d.memberId, kind: 'matured', amount: total, depositId: d.id, note: doubled ? 'כולל הכפלה' : undefined })],
+      }
+    }
+
+    // ---------- testing ----------
+    case 'resetActivity':
+      // Fresh start, keeping the setup: family, chores, rewards and settings stay; everything that *happened* goes.
+      return {
+        ...state,
+        tasks: state.tasks.filter((t) => t.kind !== 'homework'),
+        completions: [],
+        purchases: [],
+        ledger: [],
+        deposits: [],
+        shopping: { items: [], orders: [] },
+        settings: { ...state.settings, goal: { ...state.settings.goal, since: Date.now() } },
+      }
+    case 'timeTravel': {
+      // Test mode only: pretend `days` passed for savings, so a deposit can mature in front of the kids.
+      const days = Math.floor(a.days)
+      if (!state.sandbox || !(days > 0) || days > 400) return state
+      const ms = days * 864e5
+      return {
+        ...state,
+        deposits: state.deposits.map((d) => (d.status === 'open'
+          ? { ...d, start: d.start - ms, end: d.end - ms, withdrawals: d.withdrawals.map((w) => ({ ...w, at: w.at - ms })) }
+          : d)),
+        sandbox: { ...state.sandbox, daysAdvanced: state.sandbox.daysAdvanced + days },
       }
     }
   }
