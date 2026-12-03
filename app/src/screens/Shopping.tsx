@@ -8,7 +8,16 @@ import type { Member, Product } from '../types'
  * each item links to its product page (by barcode), and a parent ticks it off here once it's in the cart.
  * Prices come from Shufersal's public price-transparency file for the ONLINE store, refreshed daily.
  */
-export const shufersalProductUrl = (code: string) => `https://www.shufersal.co.il/online/he/p/P_${code}`
+/**
+ * Shufersal's online product code is "P_" + barcode (verified: /online/he/p/P_7290004131074).
+ * Older Israeli products whose barcode starts with 7290000 use a shortened code instead:
+ * 7290000066318 (Bamba) → P_66318.
+ */
+export function shufersalCode(barcode: string): string {
+  const m = barcode.match(/^7290000(\d+)$/)
+  return `P_${m ? m[1].replace(/^0+/, '') : barcode}`
+}
+export const shufersalProductUrl = (code: string) => `https://www.shufersal.co.il/online/he/p/${shufersalCode(code)}`
 export const shufersalSearchUrl = (q: string) => `https://www.shufersal.co.il/online/he/search?text=${encodeURIComponent(q)}`
 
 const money = (n: number) => `₪${n.toFixed(2).replace(/\.00$/, '')}`
@@ -129,8 +138,14 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
                   </div>
                 </div>
                 {cartMode ? (
-                  <a href={url} target="_blank" rel="noopener noreferrer"
-                    className="shrink-0 rounded-xl bg-rose-600 text-white text-sm font-semibold px-3 py-2">שופרסל ↗</a>
+                  <div className="shrink-0 flex items-center gap-1">
+                    <a href={url} target="_blank" rel="noopener noreferrer"
+                      className="rounded-xl bg-rose-600 text-white text-sm font-semibold px-3 py-2">שופרסל ↗</a>
+                    {i.code && (
+                      <a href={shufersalSearchUrl(i.name)} target="_blank" rel="noopener noreferrer" title="לא נפתח? חיפוש בשופרסל"
+                        aria-label="חיפוש בשופרסל" className="rounded-xl bg-rose-50 text-rose-700 text-sm px-2.5 py-2">🔍</a>
+                    )}
+                  </div>
                 ) : (
                   <div className="flex items-center gap-1 shrink-0">
                     <button onClick={() => dispatch({ type: 'shopQty', id: i.id, qty: i.qty - 1 })} className="w-8 h-8 rounded-full bg-slate-100" aria-label="פחות">−</button>
@@ -145,7 +160,7 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
         {cartMode && (
           <>
             <p className="text-xs text-slate-500 mt-3 px-1">
-              "שופרסל ↗" פותח את המוצר באתר. מוסיפים לעגלה שם, ומסמנים ✓ כאן. כשמסיימים, ההזמנה נשמרת בהיסטוריה ומה שלא סומן נשאר ברשימה לפעם הבאה.
+              "שופרסל ↗" פותח את המוצר באתר (ואם לא נפתח, 🔍 מחפש אותו). מוסיפים לעגלה שם, ומסמנים ✓ כאן. כשמסיימים, ההזמנה נשמרת בהיסטוריה ומה שלא סומן נשאר ברשימה לפעם הבאה.
             </p>
             <button className={`${btnPrimary} w-full mt-3`} disabled={!inCart.length}
               onClick={() => { if (confirm(`לסגור הזמנה עם ${inCart.length} פריטים?`)) { dispatch({ type: 'shopCheckout', memberId: member.id }); setCartMode(false) } }}>
