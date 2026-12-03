@@ -1,0 +1,36 @@
+# הבית שלנו – family app
+
+Family app for a family of six (two parents, two teens, two younger kids – see `app/src/seed.ts`).
+Gamified chores + homework, reward shop, shared family goal, and a shared Shufersal shopping list.
+The user is new to Claude Code: explain steps simply, in Hebrew, one step at a time.
+
+## Where things run
+- Server runs on the family's Windows laptop, from the `bayit\app` folder of a local clone.
+- Exposed to the family via **Tailscale Funnel** on port 8787 (never store the URL in the repo).
+- On that laptop PowerShell blocks `npm.ps1` → always tell the user to use **`npm.cmd`**.
+- Deploying a change on the laptop: `git pull` → `npm.cmd run build` → Ctrl+C in the server window → `npm.cmd start`.
+
+## Layout
+- `app/src` – React + TypeScript + Vite + Tailwind PWA, Hebrew RTL
+  - `logic/reducer.ts` – all state changes; shared by browser (optimistic) and server (authoritative). `requiresParent` decides which actions need a parent PIN.
+  - `lib/game.ts` – points, levels, streaks, chore rotation
+  - `screens/` – ChildApp (kid/teen skins), ParentApp, Family, Shopping
+- `app/server` – Node (≥22.13) HTTP server: SQLite (`node:sqlite`) in `app/data`, Server-Sent Events for live sync, family code + parent PIN auth, daily Shufersal catalog sync
+- `docs/DECISIONS.md` – product/tech decision log. **Update it whenever a decision is made.**
+- `docs/SERVER.md` – install/hosting guide for the laptop
+
+## Commands (in `app/`)
+- `npm run build` – type-check + build UI (`dist/`) + server (`dist-server/`)
+- `npm run setup` – set family code and parent PINs (writes `app/data/config.json`)
+- `npm start` – run server on :8787
+- `npm run dev` – UI with hot reload, proxies `/api` to a running server
+
+## Shufersal
+- Prices: public price-transparency site, store 413 "שופרסל ONLINE" (`server/shufersal.ts`).
+- No official cart API. Product page: `https://www.shufersal.co.il/online/he/p/P_<barcode>` (verified);
+  barcodes starting `7290000` use a shortened code (`7290000066318` → `P_66318`).
+- Possible next step: a bookmarklet that adds the whole list via the site's own `/cart/addGrid` (check Shufersal's terms first).
+
+## Rules
+- Never commit `app/data` (family code hash, PINs, family data), secrets, URLs or personal details.
+- UI text in Hebrew; reward habits/effort, never grades; no sibling leaderboards (see DECISIONS.md).
