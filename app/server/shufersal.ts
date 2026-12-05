@@ -58,19 +58,98 @@ export function parsePriceFile(xml: string): Product[] {
   return out
 }
 
+/** Download the newest file of a kind (PriceFull / PromoFull) for our store from the transparency site. */
+async function newestFile(catId: number, kind: string): Promise<{ name: string; xml: string }> {
+  const listing = await (await fetch(LISTING.replace('catID=2', `catID=${catId}`))).text()
+  const links = [...listing.matchAll(new RegExp(`href="(https://[^"]*${kind}[^"]*)"`, 'g'))].map((m) => m[1].replace(/&amp;/g, '&'))
+  if (!links.length) throw new Error(`לא נמצא קובץ ${kind} באתר השקיפות`)
+  // File names end with a timestamp – take the newest.
+  const name = (u: string) => u.match(new RegExp(`${kind}[\\d-]+`))?.[0] ?? ''
+  const url = links.sort((a, b) => name(b).localeCompare(name(a)))[0]
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`הורדת ${kind} נכשלה (${res.status})`)
+  return { name: name(url), xml: gunzipSync(Buffer.from(await res.arrayBuffer())).toString('utf8') }
+}
+
+interface PromoRow { code: string; promoId: string; description: string; minQty: number; total: number; ends: string }
+
+/**
+ * Deals for everyone: no club card, no coupon, no minimum basket, active now, with a real price.
+ * DiscountedPrice is the price for MinQty units ("2ב25" → MinQty 2, DiscountedPrice 25).
+ */
+export function parsePromoFile(xml: string, now = new Date()): PromoRow[] {
+  const iso = now.toISOString().slice(0, 19)
+  const out: PromoRow[] = []
+  for (const m of xml.matchAll(/<Promotion>([\s\S]*?)<\/Promotion>/g)) {
+    const p = m[1]
+    if (!tag(p, 'ClubID').startsWith('0') || tag(p, 'AdditionalIsCoupon') === '1') continue
+    if (Number(tag(p, 'MinPurchaseAmount')) > 0) continue
+    const start = tag(p, 'PromotionStartDateTime'), end = tag(p, 'PromotionEndDateTime')
+    if (start > iso || end < iso) continue
+    const description = tag(p, 'PromotionDescription').replace(/-?ישי?ר?$/, '').replace(/^(ב\.|בי)\s+/, '').trim()
+    for (const it of p.matchAll(/<PromotionItem>([\s\S]*?)<\/PromotionItem>/g)) {
+      const code = tag(it[1], 'ItemCode')
+      const minQty = Number(tag(it[1], 'MinQty')) || 1
+      const total = Number(tag(it[1], 'DiscountedPrice'))
+      if (!code || !(total > 0)) continue
+      out.push({ code, promoId: tag(p, 'PromotionID'), description, minQty, total, ends: end.slice(0, 10) })
+    }
+  }
+  return out
+}
+
+async function syncPromos() {
+  try {
+    const { name, xml } = await newestFile(4, 'PromoFull')
+    const rows = parsePromoFile(xml)
+    if (rows.length < 100) throw new Error(`קובץ המבצעים נראה חסר (${rows.length})`)
+    const insert = db.prepare('INSERT OR REPLACE INTO promos (code, promo_id, description, min_qty, total, ends) VALUES (?, ?, ?, ?, ?, ?)')
+    db.exec('BEGIN')
+    try {
+      db.exec('DELETE FROM promos')
+      for (const r of rows) insert.run(r.code, r.promoId, r.description, r.minQty, r.total, r.ends)
+      db.exec('COMMIT')
+    } catch (e) {
+      db.exec('ROLLBACK')
+      throw e
+    }
+    kvSet('promos', { fileName: name, syncedAt: Date.now(), count: rows.length })
+    console.log(`[shufersal] ${rows.length} מבצעים עודכנו (${name})`)
+  } catch (e) {
+    console.error('[shufersal] promo sync failed:', e)
+  }
+}
+
+type DealRow = { code: string; description: string; min_qty: number; total: number; ends: string; price: number; name: string }
+
+/** Best deal per product (lowest price per unit), only when it is really cheaper than the regular price. */
+export function dealsFor(codes: string[]): Map<string, DealRow> {
+  const out = new Map<string, DealRow>()
+  if (!codes.length) return out
+  const today = new Date().toISOString().slice(0, 10)
+  const rows = db.prepare(
+    `SELECT pr.code, pr.description, pr.min_qty, pr.total, pr.ends, p.price, p.name
+     FROM promos pr JOIN products p ON p.code = pr.code
+     WHERE pr.code IN (${codes.map(() => '?').join(',')}) AND pr.ends >= ?`,
+  ).all(...codes, today) as DealRow[]
+  for (const r of rows) {
+    if (r.total / r.min_qty >= r.price * 0.98) continue
+    const best = out.get(r.code)
+    if (!best || r.total / r.min_qty < best.total / best.min_qty) out.set(r.code, r)
+  }
+  return out
+}
+
+export const toDeal = (r: DealRow) => ({
+  description: r.description, minQty: r.min_qty, total: r.total, unitPrice: Math.round((r.total / r.min_qty) * 100) / 100, ends: r.ends,
+})
+
 export async function syncCatalog(): Promise<CatalogStatus> {
   if (syncing) return status()
   syncing = true
   try {
-    const listing = await (await fetch(LISTING)).text()
-    const links = [...listing.matchAll(/href="(https:\/\/[^"]*PriceFull[^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, '&'))
-    if (!links.length) throw new Error('לא נמצא קובץ מחירים באתר השקיפות')
-    // File names end with a timestamp – take the newest.
-    const name = (u: string) => u.match(/PriceFull[\d-]+/)?.[0] ?? ''
-    const url = links.sort((a, b) => name(b).localeCompare(name(a)))[0]
-    const res = await fetch(url)
-    if (!res.ok) throw new Error(`הורדת קובץ המחירים נכשלה (${res.status})`)
-    const products = parsePriceFile(gunzipSync(Buffer.from(await res.arrayBuffer())).toString('utf8'))
+    const { name: fileName, xml } = await newestFile(2, 'PriceFull')
+    const products = parsePriceFile(xml)
     if (products.length < 1000) throw new Error(`קובץ המחירים נראה חסר (${products.length} מוצרים)`)
 
     const insert = db.prepare('INSERT OR REPLACE INTO products (code, name, manufacturer, price, unit, weighted) VALUES (?, ?, ?, ?, ?, ?)')
@@ -83,8 +162,9 @@ export async function syncCatalog(): Promise<CatalogStatus> {
       db.exec('ROLLBACK')
       throw e
     }
-    kvSet('catalog', { fileName: name(url), syncedAt: Date.now() })
-    console.log(`[shufersal] ${products.length} מוצרים עודכנו (${name(url)})`)
+    kvSet('catalog', { fileName, syncedAt: Date.now() })
+    console.log(`[shufersal] ${products.length} מוצרים עודכנו (${fileName})`)
+    await syncPromos()
   } catch (e) {
     const prev = kvGet<object>('catalog') ?? {}
     kvSet('catalog', { ...prev, error: e instanceof Error ? e.message : String(e) })
@@ -105,6 +185,7 @@ export function scheduleCatalogSync() {
     return now.getHours() >= 5 && last.toDateString() !== now.toDateString()
   }
   if (due()) void syncCatalog()
+  else if (!kvGet('promos')) void syncPromos() // catalog is fresh but deals were never loaded
   setInterval(() => due() && void syncCatalog(), 60 * 60 * 1000).unref()
 }
 
@@ -125,8 +206,10 @@ export function searchProducts(q: string, boost: Map<string, number>, limit = 30
   const rows = db.prepare(`SELECT * FROM products WHERE ${where} LIMIT 400`).all(...args) as Row[]
   const first = words[0]
   const score = (r: Row) => (boost.get(r.code) ?? 0) * 100 + (r.name.startsWith(first) ? 50 : 0) - r.name.length
-  return rows
-    .sort((a, b) => score(b) - score(a))
-    .slice(0, limit)
-    .map((r) => ({ code: r.code, name: r.name, manufacturer: r.manufacturer, price: r.price, unit: r.unit, weighted: !!r.weighted }))
+  const top = rows.sort((a, b) => score(b) - score(a)).slice(0, limit)
+  const deals = dealsFor(top.map((r) => r.code))
+  return top.map((r) => {
+    const d = deals.get(r.code)
+    return { code: r.code, name: r.name, manufacturer: r.manufacturer, price: r.price, unit: r.unit, weighted: !!r.weighted, ...(d ? { deal: toDeal(d) } : {}) }
+  })
 }

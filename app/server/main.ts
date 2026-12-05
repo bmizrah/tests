@@ -20,7 +20,7 @@ import {
   type Session,
 } from './auth'
 import { kvGet, kvSet } from './db'
-import { catalogStatus, scheduleCatalogSync, searchProducts, syncCatalog } from './shufersal'
+import { catalogStatus, dealsFor, scheduleCatalogSync, searchProducts, syncCatalog, toDeal } from './shufersal'
 
 const PORT = Number(process.env.PORT ?? 8787)
 const HOST = process.env.HOST ?? '0.0.0.0'
@@ -159,6 +159,16 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     }
     case 'GET /api/products/status':
       return send(res, 200, catalogStatus())
+    case 'GET /api/products/deals': {
+      // Deals on what the family actually buys: ordered before, or on the list now.
+      const codes = new Set<string>(purchaseCounts().keys())
+      for (const i of state.shopping.items) if (i.code) codes.add(i.code)
+      const deals = [...dealsFor([...codes]).values()].map((r) => {
+        const d = toDeal(r)
+        return { ...d, code: r.code, name: r.name, price: r.price, savingPct: Math.round((1 - d.unitPrice / r.price) * 100) }
+      })
+      return send(res, 200, { deals: deals.sort((a, b) => b.savingPct - a.savingPct) })
+    }
     case 'POST /api/sandbox': {
       // Test mode: start = snapshot the real state; end = return to the snapshot (or keep what happened).
       if (!session.parentId) return send(res, 403, { error: 'רק הורה' })

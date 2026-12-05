@@ -181,6 +181,31 @@ export interface Product {
   price: number
   unit: string
   weighted: boolean
+  /** Best current deal for everyone (no club card), from Shufersal's public promotions file. */
+  deal?: Deal
+}
+
+export interface Deal {
+  /** Shufersal's own short text, e.g. "2ב25 זיתים ירוקים…" */
+  description: string
+  /** Buy this many… */
+  minQty: number
+  /** …for this total. */
+  total: number
+  /** Price per unit inside the deal (total / minQty). */
+  unitPrice: number
+  /** YYYY-MM-DD */
+  ends: string
+}
+
+/** A deal on something the family buys or has on the list. */
+export interface FamilyDeal extends Deal {
+  code: string
+  name: string
+  /** Regular price per unit. */
+  price: number
+  /** 0–100 */
+  savingPct: number
 }
 
 export interface AppState {

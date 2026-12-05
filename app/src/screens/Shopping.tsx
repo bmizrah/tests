@@ -1,26 +1,31 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Avatar, Empty, Section, btnPrimary, inputCls } from '../components/ui'
+import { Avatar, Empty, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
+import { bookmarklet, cartCode, cartLines, cartUrl, shufersalCode } from '../lib/shufersalCart'
 import { api, useStore } from '../store'
-import type { Member, Product } from '../types'
+import type { Deal, FamilyDeal, Member, Product } from '../types'
 
 /**
- * Shufersal has no public ordering API, so the cart itself is filled on their site:
- * each item links to its product page (by barcode), and a parent ticks it off here once it's in the cart.
- * Prices come from Shufersal's public price-transparency file for the ONLINE store, refreshed daily.
+ * Shufersal has no public ordering API. The whole list goes to the cart through a bookmarklet the parent
+ * installs once (lib/shufersalCart.ts); each item also links to its product page as a fallback.
+ * Prices and deals come from Shufersal's public price-transparency files for the ONLINE store, refreshed daily.
  */
-/**
- * Shufersal's online product code is "P_" + barcode (verified: /online/he/p/P_7290004131074).
- * Older Israeli products whose barcode starts with 7290000 use a shortened code instead:
- * 7290000066318 (Bamba) → P_66318.
- */
-export function shufersalCode(barcode: string): string {
-  const m = barcode.match(/^7290000(\d+)$/)
-  return `P_${m ? m[1].replace(/^0+/, '') : barcode}`
-}
-export const shufersalProductUrl = (code: string) => `https://www.shufersal.co.il/online/he/p/${shufersalCode(code)}`
+const shufersalProductUrl = (code: string) => `https://www.shufersal.co.il/online/he/p/${shufersalCode(code)}`
 export const shufersalSearchUrl = (q: string) => `https://www.shufersal.co.il/online/he/search?text=${encodeURIComponent(q)}`
 
 const money = (n: number) => `₪${n.toFixed(2).replace(/\.00$/, '')}`
+
+/** "2 ב-₪25" or "₪9.90" */
+const dealLabel = (d: Deal) => (d.minQty > 1 ? `${d.minQty} ב-${money(d.total)}` : money(d.total))
+const shortDate = (iso: string) => iso.slice(8, 10) + '/' + iso.slice(5, 7)
+
+function DealTag({ deal, qty }: { deal: Deal; qty?: number }) {
+  return (
+    <div className="text-xs text-rose-700 font-medium">
+      🏷️ מבצע: {dealLabel(deal)} · עד {shortDate(deal.ends)}
+      {qty !== undefined && qty < deal.minQty && <span className="text-slate-500 font-normal"> (צריך {deal.minQty} כדי לקבל אותו)</span>}
+    </div>
+  )
+}
 
 interface CatalogStatus { count: number; syncedAt?: number; error?: string; syncing: boolean }
 
@@ -31,10 +36,17 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
   const [searching, setSearching] = useState(false)
   const [catalog, setCatalog] = useState<CatalogStatus | null>(null)
   const [cartMode, setCartMode] = useState(false)
+  const [deals, setDeals] = useState<FamilyDeal[]>([])
+  const [install, setInstall] = useState(false)
+  const [sent, setSent] = useState<string | null>(null)
   const { items, orders } = state.shopping
   const byId = (id: string) => state.members.find((m) => m.id === id)
 
   useEffect(() => { api<CatalogStatus>('/api/products/status').then((r) => r.ok && setCatalog(r.data)) }, [])
+  // Deals on what we buy – refreshed when the list changes (a new product may have a deal).
+  const codesKey = items.map((i) => i.code ?? '').join(',')
+  useEffect(() => { api<{ deals: FamilyDeal[] }>('/api/products/deals').then((r) => r.ok && setDeals(r.data.deals)).catch(() => {}) }, [codesKey])
+  const dealOf = useMemo(() => new Map(deals.map((d) => [d.code, d])), [deals])
 
   useEffect(() => {
     const term = q.trim()
@@ -48,19 +60,22 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
     return () => clearTimeout(t)
   }, [q])
 
-  /** The family's regulars: most frequently ordered products. */
+  /** Everything ordered before and not on the list now, most frequent first (qty = last time's qty). */
   const regulars = useMemo(() => {
-    const count = new Map<string, { name: string; code?: string; price?: number; n: number }>()
+    const count = new Map<string, { name: string; code?: string; price?: number; qty: number; n: number }>()
     for (const o of orders) for (const i of o.items) {
       const k = i.code ?? i.name
       const e = count.get(k)
-      count.set(k, { name: i.name, code: i.code, price: i.price, n: (e?.n ?? 0) + 1 })
+      count.set(k, { name: i.name, code: i.code, price: i.price, qty: i.qty, n: (e?.n ?? 0) + 1 })
     }
     const onList = new Set(items.map((i) => i.code ?? i.name))
-    return [...count.entries()].filter(([k]) => !onList.has(k)).sort((a, b) => b[1].n - a[1].n).slice(0, 12).map(([, v]) => v)
+    return [...count.entries()].filter(([k]) => !onList.has(k)).sort((a, b) => b[1].n - a[1].n).map(([, v]) => v)
   }, [orders, items])
+  /** Bought in more than one order → suggested for this order. */
+  const suggested = regulars.filter((r) => r.n > 1)
+  const others = regulars.filter((r) => r.n === 1).slice(0, 12)
 
-  const add = (p: { name: string; code?: string; price?: number; unit?: string }) => {
+  const add = (p: { name: string; code?: string; price?: number; unit?: string; qty?: number }) => {
     dispatch({ type: 'shopAdd', item: p, memberId: member.id })
     setQ('')
     setResults([])
@@ -69,6 +84,18 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
   const total = items.reduce((s, i) => s + (i.price ?? 0) * i.qty, 0)
   const inCart = items.filter((i) => i.inCart)
   const unpriced = items.filter((i) => i.price === undefined).length
+  const onListCodes = new Set(items.map((i) => i.code))
+
+  /** Open Shufersal with the list in the address (and on the clipboard), for the bookmarklet to add. */
+  const toCart = async () => {
+    const todo = items.filter((i) => !i.inCart)
+    const lines = cartLines(todo)
+    const noCode = todo.filter((i) => !i.code).map((i) => i.name)
+    try { await navigator.clipboard.writeText(cartCode(lines)) } catch { /* the address still carries the list */ }
+    window.open(cartUrl(lines), '_blank', 'noopener')
+    setCartMode(true)
+    setSent(noCode.length ? `שימו לב: ${noCode.join(', ')} – בלי מוצר ספציפי, צריך להוסיף ידנית.` : '')
+  }
 
   return (
     <>
@@ -86,6 +113,7 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
                   <div className="font-medium leading-snug">{p.name}</div>
                   {/* UnitOfMeasure in the price file is the comparison unit (e.g. "100 גרם"), not the pack size – so it is not shown. */}
                   {p.manufacturer && <div className="text-xs text-slate-500 truncate">{p.manufacturer}</div>}
+                  {p.deal && <DealTag deal={p.deal} />}
                 </div>
                 <span className="text-sm font-semibold text-slate-700">{money(p.price)}</span>
                 <span className="w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center text-lg">+</span>
@@ -99,13 +127,56 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
         )}
       </div>
 
-      {regulars.length > 0 && !q && (
-        <Section title="⭐ הקבועים שלנו">
+      {suggested.length > 0 && !q && (
+        <Section title="💡 מומלץ להזמנה" aside="קניתם כמה פעמים">
+          <div className="bg-white rounded-2xl border border-slate-200 p-3">
+            <div className="flex flex-wrap gap-2 mb-3">
+              {suggested.map((r) => {
+                const d = r.code ? dealOf.get(r.code) : undefined
+                return (
+                  <button key={r.code ?? r.name} onClick={() => add(r)}
+                    className={`rounded-full border px-3 py-1.5 text-sm ${d ? 'border-rose-300 bg-rose-50' : 'border-slate-200 bg-slate-50'}`}>
+                    + {r.name}{r.qty > 1 ? ` ×${r.qty}` : ''}{d ? ' 🏷️' : ''}
+                  </button>
+                )
+              })}
+            </div>
+            <button className={`${btnPrimary} w-full`} onClick={() => suggested.forEach((r) => add(r))}>
+              להוסיף את כולם לרשימה ({suggested.length})
+            </button>
+          </div>
+        </Section>
+      )}
+
+      {others.length > 0 && !q && (
+        <Section title="⭐ קנינו בעבר">
           <div className="flex flex-wrap gap-2">
-            {regulars.map((r) => (
-              <button key={r.code ?? r.name} onClick={() => add(r)} className="rounded-full bg-white border border-slate-200 px-3 py-1.5 text-sm">
-                + {r.name}
+            {others.map((r) => (
+              <button key={r.code ?? r.name} onClick={() => add({ ...r, qty: 1 })} className="rounded-full bg-white border border-slate-200 px-3 py-1.5 text-sm">
+                + {r.name}{r.code && dealOf.get(r.code) ? ' 🏷️' : ''}
               </button>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {deals.length > 0 && !q && (
+        <Section title="🏷️ מבצעים על מה שאתם קונים" aside={`${deals.length}`}>
+          <div className="grid gap-2">
+            {deals.slice(0, 8).map((d) => (
+              <div key={d.code} className="bg-white rounded-2xl border border-rose-200 p-3 flex items-center gap-3">
+                <div className="flex-1 min-w-0">
+                  <div className="font-medium leading-snug">{d.name}</div>
+                  <div className="text-xs text-rose-700 font-medium">
+                    {dealLabel(d)} · {money(d.unitPrice)} ליחידה במקום {money(d.price)} (חיסכון {d.savingPct}%)
+                  </div>
+                  <div className="text-xs text-slate-400 truncate">{d.description} · עד {shortDate(d.ends)}</div>
+                </div>
+                {onListCodes.has(d.code)
+                  ? <span className="text-xs text-emerald-700 shrink-0">✓ ברשימה</span>
+                  : <button onClick={() => add({ name: d.name, code: d.code, price: d.price, qty: d.minQty })}
+                      className="shrink-0 rounded-xl bg-rose-600 text-white text-sm font-semibold px-3 py-2">+ {d.minQty > 1 ? d.minQty : ''}</button>}
+              </div>
             ))}
           </div>
         </Section>
@@ -113,10 +184,29 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
 
       <Section title="🛒 רשימת הקניות" aside={items.length ? `${items.length} פריטים · כ-${money(total)}${unpriced ? ' +' : ''}` : undefined}>
         {isParent && items.length > 0 && (
-          <button onClick={() => setCartMode((v) => !v)}
-            className={`w-full mb-3 rounded-2xl p-3 font-semibold ${cartMode ? 'bg-slate-900 text-white' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'}`}>
-            {cartMode ? `מצב הזמנה פעיל · ${inCart.length}/${items.length} בעגלה` : '🛍️ להתחיל הזמנה בשופרסל'}
-          </button>
+          <div className="mb-3 grid gap-2">
+            <button onClick={toCart} className="w-full rounded-2xl p-3 font-bold bg-rose-600 text-white">
+              🛒 להוסיף הכול לעגלה בשופרסל
+            </button>
+            <button onClick={() => setInstall(true)} className="text-xs text-slate-500 underline">
+              פעם ראשונה? כך מתקינים את כפתור "הבית שלנו" בדפדפן
+            </button>
+            {sent !== null && (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-sm text-emerald-900">
+                שופרסל נפתח בלשונית חדשה. שם לוחצים על הכפתור "הבית שלנו" שבמועדפים, והכול נכנס לעגלה.
+                אם מבקשים קוד – הוא כבר הועתק, רק להדביק.
+                {sent && <div className="mt-1 text-amber-800">{sent}</div>}
+                <button className="block mt-2 font-semibold text-emerald-800 underline"
+                  onClick={() => { items.filter((i) => !i.inCart && i.code).forEach((i) => dispatch({ type: 'shopToggleCart', id: i.id })); setSent(null) }}>
+                  ✓ זה נכנס לעגלה – לסמן הכול
+                </button>
+              </div>
+            )}
+            <button onClick={() => setCartMode((v) => !v)}
+              className={`w-full rounded-2xl p-3 font-semibold ${cartMode ? 'bg-slate-900 text-white' : 'bg-emerald-50 text-emerald-800 border border-emerald-200'}`}>
+              {cartMode ? `מצב הזמנה פעיל · ${inCart.length}/${items.length} בעגלה` : '🛍️ להוסיף מוצר-מוצר וסימון ✓'}
+            </button>
+          </div>
         )}
         <div className="grid gap-2">
           {items.length === 0 && <Empty>הרשימה ריקה. מה נגמר בבית?</Empty>}
@@ -136,6 +226,7 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
                   <div className="text-xs text-slate-500">
                     {i.price !== undefined ? `${money(i.price)}${i.qty > 1 ? ` × ${i.qty} = ${money(i.price * i.qty)}` : ''}` : 'בלי מוצר ספציפי'}
                   </div>
+                  {i.code && dealOf.get(i.code) && <DealTag deal={dealOf.get(i.code)!} qty={i.qty} />}
                 </div>
                 {cartMode ? (
                   <div className="shrink-0 flex items-center gap-1">
@@ -183,12 +274,53 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
         </Section>
       )}
 
+      {install && <InstallSheet onClose={() => setInstall(false)} />}
+
       <CatalogLine catalog={catalog} isParent={isParent} onRefresh={async () => {
         setCatalog((c) => (c ? { ...c, syncing: true } : c))
         const r = await api<CatalogStatus>('/api/products/refresh', { method: 'POST' })
         if (r.ok) setCatalog(r.data)
       }} />
     </>
+  )
+}
+
+/** One-time setup: save the "הבית שלנו" bookmarklet in the browser used for Shufersal. */
+function InstallSheet({ onClose }: { onClose: () => void }) {
+  const [copied, setCopied] = useState(false)
+  // React refuses javascript: links in JSX, so the draggable link gets its address directly.
+  const link = (el: HTMLAnchorElement | null) => el?.setAttribute('href', bookmarklet)
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(bookmarklet); setCopied(true) } catch { prompt('העתיקו את הטקסט הזה:', bookmarklet) }
+  }
+  const step = 'flex gap-2 text-sm leading-relaxed'
+  return (
+    <Sheet open onClose={onClose} title="כפתור לשופרסל (פעם אחת)">
+      <p className="text-sm text-slate-600 mb-3">
+        שומרים בדפדפן "מועדף" אחד בשם <b>הבית שלנו</b>. אחר כך, כשאתר שופרסל פתוח, לוחצים עליו – וכל הרשימה נכנסת לעגלה שלכם.
+      </p>
+      <div className="bg-slate-50 rounded-2xl p-3 mb-3">
+        <div className="font-semibold mb-2">💻 במחשב</div>
+        <div className={step}>גוררים את הכפתור הזה לסרגל המועדפים בדפדפן:</div>
+        <a ref={link} onClick={(e) => { e.preventDefault(); alert('לא לוחצים כאן – גוררים את הכפתור לסרגל המועדפים.') }}
+          className="inline-block my-2 rounded-xl bg-rose-600 text-white font-bold px-4 py-2 cursor-grab">🏡 הבית שלנו</a>
+        <div className="text-xs text-slate-500">לא רואים סרגל מועדפים? Ctrl+Shift+B</div>
+      </div>
+      <div className="bg-slate-50 rounded-2xl p-3 mb-3">
+        <div className="font-semibold mb-2">📱 בטלפון (Chrome)</div>
+        <ol className="list-decimal pr-5 grid gap-1 text-sm">
+          <li>לוחצים כאן: <button onClick={copy} className="rounded-lg bg-indigo-600 text-white px-2 py-0.5">{copied ? '✓ הועתק' : 'להעתיק את הכפתור'}</button></li>
+          <li>בכרום: ⋮ ← ☆ (מוסיפים את הדף הזה למועדפים), ואז "עריכה".</li>
+          <li>שם: <b>הבית שלנו</b>. בכתובת: מוחקים הכול ומדביקים. שומרים.</li>
+          <li>כשאתר שופרסל פתוח: כותבים בשורת הכתובת <b>הבית שלנו</b> ובוחרים את המועדף (זה שעם הכוכב).</li>
+        </ol>
+        <div className="text-xs text-slate-500 mt-2">באייפון (ספארי) זה עובד אותו דבר: מועדף חדש, עורכים את הכתובת ומדביקים, ופותחים אותו מתפריט המועדפים כשאתר שופרסל פתוח.</div>
+      </div>
+      <p className="text-xs text-slate-500 mb-3">
+        הכפתור עובד רק בתוך אתר שופרסל, בחשבון שלכם, ורק מוסיף לעגלה – את ההזמנה והתשלום עושים כרגיל באתר.
+      </p>
+      <button className={`${btnGhost} w-full`} onClick={onClose}>סגירה</button>
+    </Sheet>
   )
 }
 

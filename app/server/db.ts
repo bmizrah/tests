@@ -18,6 +18,15 @@ db.exec(`
     unit TEXT NOT NULL DEFAULT '',
     weighted INTEGER NOT NULL DEFAULT 0
   );
+  CREATE TABLE IF NOT EXISTS promos (
+    code TEXT NOT NULL,
+    promo_id TEXT NOT NULL,
+    description TEXT NOT NULL,
+    min_qty REAL NOT NULL,
+    total REAL NOT NULL,
+    ends TEXT NOT NULL,
+    PRIMARY KEY (code, promo_id)
+  );
   CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     created INTEGER NOT NULL,

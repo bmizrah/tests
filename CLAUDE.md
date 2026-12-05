@@ -32,7 +32,10 @@ The user is new to Claude Code: explain steps simply, in Hebrew, one step at a t
 - Prices: public price-transparency site, store 413 "שופרסל ONLINE" (`server/shufersal.ts`).
 - No official cart API. Product page: `https://www.shufersal.co.il/online/he/p/P_<barcode>` (verified);
   barcodes starting `7290000` use a shortened code (`7290000066318` → `P_66318`).
-- Possible next step: a bookmarklet that adds the whole list via the site's own `/cart/addGrid` (check Shufersal's terms first).
+- Deals: PromoFull (catID=4) synced daily into the `promos` table; `/api/products/deals` = deals on what the family buys.
+- Whole list → cart: bookmarklet in `src/lib/shufersalCart.ts` calls the site's own `miglog.cart.addBulk` (→ `/cart/addGrid`),
+  entry `{productCode:'P_…', quantity, sellingMethod:null}` (works for unit and by-weight). One bad code fails the whole batch → it retries item by item.
+  The list arrives in `#bayit=` (the site logs a harmless jQuery error on that hash) and on the clipboard as `BAYIT:[…]`.
 
 ## Rules
 - Never commit `app/data` (family code hash, PINs, family data), secrets, URLs or personal details.
