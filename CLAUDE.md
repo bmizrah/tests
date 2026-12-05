@@ -34,7 +34,9 @@ The user is new to Claude Code: explain steps simply, in Hebrew, one step at a t
   barcodes starting `7290000` use a shortened code (`7290000066318` → `P_66318`).
 - Deals: PromoFull (catID=4) synced daily into the `promos` table; `/api/products/deals` = deals on what the family buys.
 - Whole list → cart: bookmarklet in `src/lib/shufersalCart.ts` calls the site's own `miglog.cart.addBulk` (→ `/cart/addGrid`),
-  entry `{productCode:'P_…', quantity, sellingMethod:null}` (works for unit and by-weight). One bad code fails the whole batch → it retries item by item.
+  entry `{productCode:'P_…', quantity, sellingMethod:null}` (works for unit and by-weight). The call "succeeds" even when products weren't added – the real
+  per-product result is `miglog.cart.modifications[].statusCode` (success / noStock / …). Items not reported as success are retried one by one.
+  The code lives in the bookmark itself → after changing it, the parent must re-install the bookmark.
   The list arrives in `#bayit=` (the site logs a harmless jQuery error on that hash) and on the clipboard as `BAYIT:[…]`.
 
 ## Rules
