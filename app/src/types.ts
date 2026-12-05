@@ -208,6 +208,19 @@ export interface FamilyDeal extends Deal {
   savingPct: number
 }
 
+/** A personal coupon in the parent's Shufersal account, as the bookmarklet reported it. */
+export interface FamilyCoupon {
+  id: string
+  /** e.g. "ממגוון מרכך כביסה מרוכז 1 ליטר סופלין ב- 6.90₪" */
+  title: string
+  /** e.g. "קופון מועדון" */
+  type: string
+  expires?: number
+  activated: boolean
+  /** Products the family buys (or has on the list) that the coupon covers. */
+  matches: { code: string; name: string }[]
+}
+
 export interface AppState {
   version: 1
   members: Member[]

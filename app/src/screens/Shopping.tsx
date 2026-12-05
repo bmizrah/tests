@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Avatar, Empty, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
 import { bookmarklet, cartCode, cartLines, cartUrl, shufersalCode } from '../lib/shufersalCart'
 import { api, useStore } from '../store'
-import type { Deal, FamilyDeal, Member, Product } from '../types'
+import type { Deal, FamilyCoupon, FamilyDeal, Member, Product } from '../types'
 
 /**
  * Shufersal has no public ordering API. The whole list goes to the cart through a bookmarklet the parent
@@ -47,6 +47,16 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
   const codesKey = items.map((i) => i.code ?? '').join(',')
   useEffect(() => { api<{ deals: FamilyDeal[] }>('/api/products/deals').then((r) => r.ok && setDeals(r.data.deals)).catch(() => {}) }, [codesKey])
   const dealOf = useMemo(() => new Map(deals.map((d) => [d.code, d])), [deals])
+  // Personal coupons from the parent's Shufersal account (sent by the bookmarklet when it runs there).
+  const [coupons, setCoupons] = useState<{ syncedAt: number | null; coupons: FamilyCoupon[] } | null>(null)
+  const [allCoupons, setAllCoupons] = useState(false)
+  useEffect(() => { if (isParent) api<{ syncedAt: number | null; coupons: FamilyCoupon[] }>('/api/coupons').then((r) => r.ok && setCoupons(r.data)).catch(() => {}) }, [codesKey, isParent])
+  const couponOf = useMemo(() => {
+    const m = new Map<string, FamilyCoupon>()
+    for (const c of coupons?.coupons ?? []) for (const x of c.matches) if (!m.has(x.code)) m.set(x.code, c)
+    return m
+  }, [coupons])
+  const ourCoupons = (coupons?.coupons ?? []).filter((c) => c.matches.length)
 
   useEffect(() => {
     const term = q.trim()
@@ -182,6 +192,48 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
         </Section>
       )}
 
+      {isParent && coupons && !q && (
+        <Section title="🎟️ קופונים בחשבון שופרסל שלכם" aside={coupons.coupons.length ? `${coupons.coupons.length}` : undefined}>
+          {coupons.syncedAt === null ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-3 text-sm text-slate-600">
+              עוד לא נבדק. בפעם הבאה שלוחצים על "הבית שלנו" באתר שופרסל, הקופונים מהחשבון שלכם יופיעו כאן –
+              וקופון על מוצר שבעגלה מופעל לבד.
+            </div>
+          ) : (
+            <div className="grid gap-2">
+              {ourCoupons.length === 0 && (
+                <div className="bg-white rounded-2xl border border-slate-200 p-3 text-sm text-slate-600">אין כרגע קופון על מוצרים שאתם קונים.</div>
+              )}
+              {(allCoupons ? coupons.coupons : ourCoupons).map((c) => (
+                <div key={c.id} className={`bg-white rounded-2xl border p-3 ${c.matches.length ? 'border-violet-300' : 'border-slate-200'}`}>
+                  <div className="font-medium leading-snug">{c.title}</div>
+                  <div className="text-xs text-slate-500">
+                    {c.type}{c.expires ? ` · עד ${new Date(c.expires).toLocaleDateString('he-IL')}` : ''}
+                    {c.activated ? <span className="text-emerald-700 font-medium"> · ✓ מופעל</span> : c.matches.length ? ' · יופעל לבד כשהמוצר בעגלה' : ''}
+                  </div>
+                  {c.matches.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {c.matches.map((m) => onListCodes.has(m.code)
+                        ? <span key={m.code} className="text-xs rounded-full bg-emerald-50 text-emerald-800 px-2 py-0.5">✓ {m.name}</span>
+                        : <button key={m.code} onClick={() => add({ name: m.name, code: m.code })}
+                            className="text-xs rounded-full bg-violet-50 text-violet-800 border border-violet-200 px-2 py-0.5">+ {m.name}</button>)}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {coupons.coupons.length > ourCoupons.length && (
+                <button className="text-xs text-indigo-600" onClick={() => setAllCoupons((v) => !v)}>
+                  {allCoupons ? 'להציג רק מה שאתם קונים' : `לכל הקופונים בחשבון (${coupons.coupons.length})`}
+                </button>
+              )}
+              <div className="text-xs text-slate-400">
+                עודכן {new Date(coupons.syncedAt).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })} · מתעדכן בכל לחיצה על "הבית שלנו" באתר שופרסל
+              </div>
+            </div>
+          )}
+        </Section>
+      )}
+
       <Section title="🛒 רשימת הקניות" aside={items.length ? `${items.length} פריטים · כ-${money(total)}${unpriced ? ' +' : ''}` : undefined}>
         {isParent && items.length > 0 && (
           <div className="mb-3 grid gap-2">
@@ -227,6 +279,9 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
                     {i.price !== undefined ? `${money(i.price)}${i.qty > 1 ? ` × ${i.qty} = ${money(i.price * i.qty)}` : ''}` : 'בלי מוצר ספציפי'}
                   </div>
                   {i.code && dealOf.get(i.code) && <DealTag deal={dealOf.get(i.code)!} qty={i.qty} />}
+                  {i.code && couponOf.get(i.code) && (
+                    <div className="text-xs text-violet-700 font-medium">🎟️ קופון: {couponOf.get(i.code)!.title}{couponOf.get(i.code)!.activated ? ' ✓' : ''}</div>
+                  )}
                 </div>
                 {cartMode ? (
                   <div className="shrink-0 flex items-center gap-1">
@@ -288,28 +343,46 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
 /** One-time setup: save the "הבית שלנו" bookmarklet in the browser used for Shufersal. */
 function InstallSheet({ onClose }: { onClose: () => void }) {
   const [copied, setCopied] = useState(false)
+  const [code, setCode] = useState<string | null>(null)
+  // The bookmarklet carries this app's address and a key that only lets it send coupons back here.
+  useEffect(() => {
+    api<{ token: string }>('/api/coupons/token').then((r) => setCode(bookmarklet(r.ok ? window.location.origin : '', r.ok ? r.data.token : '')))
+      .catch(() => setCode(bookmarklet('', '')))
+  }, [])
   // React refuses javascript: links in JSX, so the draggable link gets its address directly.
-  const link = (el: HTMLAnchorElement | null) => el?.setAttribute('href', bookmarklet)
+  const link = (el: HTMLAnchorElement | null) => { if (el && code) el.setAttribute('href', code) }
   const copy = async () => {
-    try { await navigator.clipboard.writeText(bookmarklet); setCopied(true) } catch { prompt('העתיקו את הטקסט הזה:', bookmarklet) }
+    if (!code) return
+    try { await navigator.clipboard.writeText(code); setCopied(true) } catch { prompt('העתיקו את הטקסט הזה:', code) }
   }
-  const step = 'flex gap-2 text-sm leading-relaxed'
+  const copyBtn = (
+    <button onClick={copy} disabled={!code} className="rounded-lg bg-indigo-600 text-white px-2 py-0.5 disabled:opacity-50">{copied ? '✓ הועתק' : 'להעתיק את הכפתור'}</button>
+  )
   return (
     <Sheet open onClose={onClose} title="כפתור לשופרסל (פעם אחת)">
       <p className="text-sm text-slate-600 mb-3">
-        שומרים בדפדפן "מועדף" אחד בשם <b>הבית שלנו</b>. אחר כך, כשאתר שופרסל פתוח, לוחצים עליו – וכל הרשימה נכנסת לעגלה שלכם.
+        שומרים בדפדפן "מועדף" אחד בשם <b>הבית שלנו</b>. אחר כך, כשאתר שופרסל פתוח ואתם מחוברים, לוחצים עליו – כל הרשימה נכנסת לעגלה,
+        קופונים על מה שבעגלה מופעלים, ורשימת הקופונים שלכם מגיעה לאפליקציה. בלי לשמור סיסמה בשום מקום.
       </p>
+      <p className="text-xs text-amber-800 bg-amber-50 rounded-xl p-2 mb-3">כבר התקנתם פעם? מוחקים את המועדף הישן ומתקינים מחדש – יש גרסה חדשה.</p>
       <div className="bg-slate-50 rounded-2xl p-3 mb-3">
-        <div className="font-semibold mb-2">💻 במחשב</div>
-        <div className={step}>גוררים את הכפתור הזה לסרגל המועדפים בדפדפן:</div>
-        <a ref={link} onClick={(e) => { e.preventDefault(); alert('לא לוחצים כאן – גוררים את הכפתור לסרגל המועדפים.') }}
-          className="inline-block my-2 rounded-xl bg-rose-600 text-white font-bold px-4 py-2 cursor-grab">🏡 הבית שלנו</a>
-        <div className="text-xs text-slate-500">לא רואים סרגל מועדפים? Ctrl+Shift+B</div>
+        <div className="font-semibold mb-2">💻 במחשב (Chrome) – הדרך הכי בטוחה</div>
+        <ol className="list-decimal pr-5 grid gap-1 text-sm">
+          <li>לוחצים כאן: {copyBtn}</li>
+          <li>בכרום לוחצים <b>Ctrl+Shift+O</b> – נפתח "מנהל הסימניות".</li>
+          <li>למעלה מימין (או שמאל) יש <b>⋮</b> ← <b>הוספת סימניה חדשה</b>.</li>
+          <li>שם: <b>הבית שלנו</b>. בכתובת (URL): מדביקים (Ctrl+V). שומרים.</li>
+          <li>לוחצים <b>Ctrl+Shift+B</b> כדי לראות את סרגל הסימניות – "הבית שלנו" יופיע שם.</li>
+        </ol>
+        <div className="text-xs text-slate-500 mt-2">או: גוררים את הכפתור הזה אל סרגל הסימניות –
+          <a ref={link} onClick={(e) => { e.preventDefault(); alert('לא לוחצים כאן – גוררים את הכפתור לסרגל המועדפים, או משתמשים בהעתקה למעלה.') }}
+            className="inline-block mx-1 rounded-lg bg-rose-600 text-white font-bold px-2 py-0.5 cursor-grab">🏡 הבית שלנו</a>
+        </div>
       </div>
       <div className="bg-slate-50 rounded-2xl p-3 mb-3">
         <div className="font-semibold mb-2">📱 בטלפון (Chrome)</div>
         <ol className="list-decimal pr-5 grid gap-1 text-sm">
-          <li>לוחצים כאן: <button onClick={copy} className="rounded-lg bg-indigo-600 text-white px-2 py-0.5">{copied ? '✓ הועתק' : 'להעתיק את הכפתור'}</button></li>
+          <li>לוחצים כאן: {copyBtn}</li>
           <li>בכרום: ⋮ ← ☆ (מוסיפים את הדף הזה למועדפים), ואז "עריכה".</li>
           <li>שם: <b>הבית שלנו</b>. בכתובת: מוחקים הכול ומדביקים. שומרים.</li>
           <li>כשאתר שופרסל פתוח: כותבים בשורת הכתובת <b>הבית שלנו</b> ובוחרים את המועדף (זה שעם הכוכב).</li>

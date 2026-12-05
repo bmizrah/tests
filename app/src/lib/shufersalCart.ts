@@ -31,11 +31,12 @@ export const cartCode = (lines: CartLine[]) => `BAYIT:${JSON.stringify(lines)}`
 export const cartUrl = (lines: CartLine[]) => `${shufersalHome}#bayit=${encodeURIComponent(JSON.stringify(lines))}`
 
 const source = `(async()=>{
+const APP=__APP__,TOK=__TOK__;
 const H='#bayit=';let s=location.hash.indexOf(H)===0?decodeURIComponent(location.hash.slice(H.length)):'';
-if(!s)s=prompt('הדביקו כאן את קוד הרשימה מאפליקציית "הבית שלנו"')||'';
-s=s.trim();if(!s)return;if(s.indexOf('BAYIT:')===0)s=s.slice(6);
-let L;try{L=JSON.parse(s)}catch(e){alert('הקוד לא תקין. חזרו לאפליקציה ולחצו שוב על "להוסיף הכול לעגלה".');return}
-const C=window.miglog&&miglog.cart;if(!C||!C.addBulk){alert('הכפתור עובד רק בתוך אתר שופרסל אונליין. פתחו את האתר ולחצו שוב.');return}
+if(!s)s=prompt('הדביקו כאן את קוד הרשימה מאפליקציית "הבית שלנו"\\n(או השאירו ריק כדי רק לעדכן קופונים)')||'';
+s=s.trim();if(s.indexOf('BAYIT:')===0)s=s.slice(6);
+let L=[];if(s){try{L=JSON.parse(s)}catch(e){alert('הקוד לא תקין. חזרו לאפליקציה ולחצו שוב על "להוסיף הכול לעגלה".');return}}
+const C=window.miglog&&miglog.cart;if(!C||!C.addBulk||!window.ACC){alert('הכפתור עובד רק בתוך אתר שופרסל אונליין. פתחו את האתר ולחצו שוב.');return}
 const X={openFrom:'LIST',recommendationType:'REGULAR'};
 const E=i=>({productCode:i.c,frontQuantity:i.q,quantity:i.q,sellingMethod:null,comment:'',affiliateCode:''});
 const W=t=>new Promise(r=>setTimeout(r,t));
@@ -44,15 +45,38 @@ const A=async a=>{const m0=[];C.modifications=m0;
 const ok=await new Promise(r=>C.addBulk(a.map(E),X).then(()=>r(1),()=>r(0)));
 for(let k=0;k<30&&ok&&C.modifications===m0;k++)await W(100);
 for(const x of C.modifications||[])if(x&&x.productCode)st[x.productCode]=x.statusCode};
-await A(L);
-for(const i of L)if(!st[i.c]){await A([i]);if(!st[i.c])st[i.c]='missing'}
+if(L.length){await A(L);for(const i of L)if(!st[i.c]){await A([i]);if(!st[i.c])st[i.c]='missing'}}
 const ok=[],none=[],other=[];
 for(const i of L){const v=st[i.c];(v==='success'?ok:v==='noStock'?none:other).push(i.n+(v==='success'||v==='noStock'||v==='missing'?'':' ('+v+')'))}
 history.replaceState(null,'',location.pathname+location.search);
-alert('🛒 נוספו לעגלה '+ok.length+' מתוך '+L.length+' מוצרים'
+const act=[];let all=[];
+try{const P=ACC.config.encodedContextPath;
+all=(await(await fetch(P+'/my-account/coupons/my-coupons',{headers:{Accept:'application/json'}})).json()).myCoupons||[];
+for(let k=0;k<all.length;k+=4)await Promise.all(all.slice(k,k+4).map(async x=>{try{const t=await(await fetch(P+'/promotionPopup/'+x.promotionCode)).text();x.codes=[...new Set(t.match(/P_\\d+/g)||[])]}catch(e){x.codes=[]}}));
+const want=new Set(L.map(i=>i.c));
+for(const x of all){const d=new DOMParser().parseFromString(x.display||'','text/html').body;
+const g=d.querySelector('img.pic');x.t=((g&&g.getAttribute('alt'))||'').replace(/<!--[^>]*-->/g,'').replace(/\\s+/g,' ').trim().slice(0,140);
+x.ty=(x.couponType&&x.couponType.couponTypeTitle)||'';
+if(!x.activated&&x.codes.some(c=>want.has(c))){
+const r=await new Promise(res=>$.ajax({url:P+'/my-account/coupons/activate-coupon',type:'POST',data:JSON.stringify({couponCode:x.couponCode}),contentType:'application/json'}).then(d=>res(d&&d.activated),()=>res(0)));
+if(r){x.activated=true;act.push(x.t)}}}
+}catch(e){}
+const cp=all.map(x=>({p:x.promotionCode,t:x.t,ty:x.ty,e:x.expiryDate,a:!!x.activated,c:x.codes}));
+let sent=!APP||!cp.length;
+if(!sent)sent=await Promise.race([fetch(APP+'/api/coupons',{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:JSON.stringify({t:TOK,c:cp})}).then(()=>true,()=>false),W(5000).then(()=>false)]);
+if(!sent){const b=document.createElement('button');b.textContent='🎟️ לשלוח את הקופונים לאפליקציה "הבית שלנו"';
+b.style.cssText='position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#7c3aed;color:#fff;font:bold 18px sans-serif;padding:14px 22px;border:0;border-radius:16px;box-shadow:0 4px 24px rgba(0,0,0,.35);cursor:pointer';
+b.onclick=()=>{window.open(APP+'/#coupons='+encodeURIComponent(JSON.stringify(cp)),'_blank');b.remove()};document.body.appendChild(b)}
+alert((L.length?'🛒 נוספו לעגלה '+ok.length+' מתוך '+L.length+' מוצרים':'🎟️ נמצאו '+all.length+' קופונים בחשבון')
 +(none.length?'\\n\\nאזלו במלאי באזור המשלוח שלכם:\\n'+none.join('\\n'):'')
-+(other.length?'\\n\\nלא נכנסו לעגלה (צריך להוסיף ידנית):\\n'+other.join('\\n'):''));
++(other.length?'\\n\\nלא נכנסו לעגלה (צריך להוסיף ידנית):\\n'+other.join('\\n'):'')
++(act.length?'\\n\\n🎟️ הופעלו קופונים על מה שבעגלה:\\n'+act.join('\\n'):'')
++(sent?'':'\\n\\nכדי לראות את הקופונים באפליקציה – לחצו על הכפתור הסגול למטה.'));
 })()`
 
-/** The bookmark's address. */
-export const bookmarklet = 'javascript:' + encodeURIComponent(source.replace(/\n/g, ''))
+/**
+ * The bookmark's address. `app` = the family app's address (where the coupons found in the account are sent),
+ * `token` = a key that only lets the bookmarklet post coupons (see /api/coupons on the server).
+ */
+export const bookmarklet = (app: string, token: string) =>
+  'javascript:' + encodeURIComponent(source.replace('__APP__', JSON.stringify(app)).replace('__TOK__', JSON.stringify(token)).replace(/\n/g, ''))

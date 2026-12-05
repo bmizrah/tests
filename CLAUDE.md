@@ -36,6 +36,10 @@ The user is new to Claude Code: explain steps simply, in Hebrew, one step at a t
 - Whole list → cart: bookmarklet in `src/lib/shufersalCart.ts` calls the site's own `miglog.cart.addBulk` (→ `/cart/addGrid`),
   entry `{productCode:'P_…', quantity, sellingMethod:null}` (works for unit and by-weight). The call "succeeds" even when products weren't added – the real
   per-product result is `miglog.cart.modifications[].statusCode` (success / noStock / …). Items not reported as success are retried one by one.
+  Coupons: the bookmarklet reads `/my-account/coupons/my-coupons` (+ `/promotionPopup/<promotionCode>` for the eligible P_ codes),
+  activates (`POST /my-account/coupons/activate-coupon {couponCode}` via the site's $.ajax) the ones covering cart items, and posts the list
+  to `/api/coupons` with a key (`kv couponToken`, only lets it store coupons). Never store the Shufersal password.
+  On a computer inside the tailnet Chrome blocks that post (private address) → a purple button opens the app with `#coupons=…`.
   The code lives in the bookmark itself → after changing it, the parent must re-install the bookmark.
   The list arrives in `#bayit=` (the site logs a harmless jQuery error on that hash) and on the clipboard as `BAYIT:[…]`.
 

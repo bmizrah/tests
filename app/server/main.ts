@@ -7,6 +7,7 @@
  *   node dist-server/main.js          start the server
  *   node dist-server/main.js setup    set the family code and the parents' PINs
  */
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { extname, join, normalize, resolve } from 'node:path'
@@ -14,7 +15,8 @@ import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import { ACTION_TYPES, migrate, reducer, requiresParent, type Action } from '../src/logic/reducer'
 import { createSeed } from '../src/seed'
-import type { AppState } from '../src/types'
+import { shufersalCode } from '../src/lib/shufersalCart'
+import type { AppState, FamilyCoupon } from '../src/types'
 import {
   clientIp, getSession, isConfigured, login, logout, parentLogin, parentLogout, sessionCookie, tooManyAttempts, writeConfig,
   type Session,
@@ -69,6 +71,69 @@ function purchaseCounts() {
   return m
 }
 
+// ---------- Shufersal coupons ----------
+// The bookmarklet runs on shufersal.co.il in the parent's logged-in session, reads the account's personal coupons
+// and posts them here. It can't carry the family's login cookie (another site), so it carries this key instead –
+// a key that can only replace the stored coupon list, nothing else. No Shufersal password is ever stored.
+
+interface StoredCoupon { p: string; t: string; ty: string; e?: number; a: boolean; c: string[] }
+
+function couponToken(): string {
+  let t = kvGet<string>('couponToken')
+  if (!t) { t = randomBytes(24).toString('base64url'); kvSet('couponToken', t) }
+  return t
+}
+
+const sameKey = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
+const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
+
+async function receiveCoupons(req: IncomingMessage, res: ServerResponse) {
+  const cors = {
+    'Access-Control-Allow-Origin': 'https://www.shufersal.co.il',
+    'Access-Control-Allow-Methods': 'POST',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Private-Network': 'true',
+  }
+  if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end() }
+  const { t, c } = await readJson(req, 1_000_000)
+  if (typeof t !== 'string' || !sameKey(t, couponToken()) || !Array.isArray(c)) return send(res, 403, { error: 'forbidden' }, cors)
+  storeCoupons(c)
+  return send(res, 200, { ok: true }, cors)
+}
+
+/** Validate and keep the coupon list the bookmarklet read from the account. */
+function storeCoupons(c: unknown[]) {
+  const list: StoredCoupon[] = (c as Record<string, unknown>[]).slice(0, 500).map((x) => ({
+    p: str(x?.p, 20),
+    t: str(x?.t, 200).replace(/^₪\s*/, '').replace(/''/g, '"'),
+    ty: str(x?.ty, 40),
+    e: typeof x?.e === 'number' ? x.e : undefined,
+    a: x?.a === true,
+    c: Array.isArray(x?.c) ? (x.c as unknown[]).filter((k): k is string => typeof k === 'string' && /^P_\d{1,20}$/.test(k)).slice(0, 300) : [],
+  })).filter((x) => x.p && x.t)
+  kvSet('coupons', { at: Date.now(), list })
+  console.log('[shufersal] ' + list.length + ' קופונים התקבלו מהחשבון')
+  return list.length
+}
+
+/** The stored coupons, each with the family's products it covers (matched by Shufersal online code). */
+function familyCoupons() {
+  const stored = kvGet<{ at: number; list: StoredCoupon[] }>('coupons')
+  if (!stored) return { syncedAt: null, coupons: [] as FamilyCoupon[] }
+  const ours = new Map<string, { code: string; name: string }>()
+  for (const o of state.shopping.orders) for (const i of o.items) if (i.code) ours.set(shufersalCode(i.code), { code: i.code, name: i.name })
+  for (const i of state.shopping.items) if (i.code) ours.set(shufersalCode(i.code), { code: i.code, name: i.name })
+  const now = Date.now()
+  const coupons: FamilyCoupon[] = stored.list
+    .filter((x) => !x.e || x.e > now)
+    .map((x) => ({
+      id: x.p, title: x.t, type: x.ty, expires: x.e, activated: x.a,
+      matches: x.c.map((k) => ours.get(k)).filter((m): m is { code: string; name: string } => !!m),
+    }))
+    .sort((a, b) => b.matches.length - a.matches.length)
+  return { syncedAt: stored.at, coupons }
+}
+
 // ---------- http helpers ----------
 
 function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
@@ -76,12 +141,12 @@ function send(res: ServerResponse, status: number, body: unknown, headers: Recor
   res.end(JSON.stringify(body))
 }
 
-async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readJson(req: IncomingMessage, max = 100_000): Promise<Record<string, unknown>> {
   let size = 0
   const chunks: Buffer[] = []
   for await (const c of req) {
     size += (c as Buffer).length
-    if (size > 100_000) throw new Error('too large')
+    if (size > max) throw new Error('too large')
     chunks.push(c as Buffer)
   }
   return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}
@@ -123,6 +188,8 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
     if (!token) return send(res, 401, { error: 'קוד שגוי' })
     return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie(token, isHttps(req)) })
   }
+
+  if (path === '/api/coupons' && (method === 'POST' || method === 'OPTIONS')) return receiveCoupons(req, res)
 
   const session = getSession(req)
   if (!session) return send(res, 401, { error: 'unauthorized' })
@@ -169,6 +236,17 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
       })
       return send(res, 200, { deals: deals.sort((a, b) => b.savingPct - a.savingPct) })
     }
+    case 'GET /api/coupons':
+      return send(res, 200, familyCoupons())
+    case 'POST /api/coupons/import': {
+      // Fallback when the bookmarklet can't post directly: it opens the app with the coupons in the address.
+      const { c } = await readJson(req, 1_000_000)
+      if (!Array.isArray(c)) return send(res, 400, { error: 'פעולה לא תקינה' })
+      return send(res, 200, { count: storeCoupons(c) })
+    }
+    case 'GET /api/coupons/token':
+      if (!session.parentId) return send(res, 403, { error: 'רק הורה' })
+      return send(res, 200, { token: couponToken() })
     case 'POST /api/sandbox': {
       // Test mode: start = snapshot the real state; end = return to the snapshot (or keep what happened).
       if (!session.parentId) return send(res, 403, { error: 'רק הורה' })

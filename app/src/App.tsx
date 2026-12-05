@@ -115,6 +115,18 @@ function Shell() {
     try { if (who) localStorage.setItem(WHO, who); else localStorage.removeItem(WHO) } catch { /* ignore */ }
   }, [who])
 
+  // Coupons from the Shufersal bookmarklet, when it couldn't send them directly (it opens the app with #coupons=…).
+  useEffect(() => {
+    const H = '#coupons='
+    if (!location.hash.startsWith(H)) return
+    let c: unknown
+    try { c = JSON.parse(decodeURIComponent(location.hash.slice(H.length))) } catch { c = null }
+    history.replaceState(null, '', location.pathname + location.search)
+    if (Array.isArray(c)) api<{ count: number }>('/api/coupons/import', { method: 'POST', json: { c } })
+      .then((r) => alert(r.ok ? `🎟️ ${r.data.count} קופונים משופרסל נשמרו. אפשר לראות אותם במסך הקניות.` : 'לא הצלחנו לשמור את הקופונים'))
+      .catch(() => alert('לא הצלחנו לשמור את הקופונים'))
+  }, [])
+
   const member = state.members.find((m) => m.id === who)
   // Parent mode expired (or never unlocked on this device) → back to the picker.
   const locked = member?.role === 'parent' && parentId !== member.id
