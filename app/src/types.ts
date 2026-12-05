@@ -35,6 +35,8 @@ export interface Task {
   /** YYYY-MM-DD, homework only */
   dueDate?: string
   active: boolean
+  /** Parent switched it off: stays in the parent's list, children don't see it. */
+  hidden?: boolean
   createdBy: string
   createdAt: number
 }

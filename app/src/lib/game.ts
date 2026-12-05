@@ -44,9 +44,36 @@ export function periodKey(task: Task, d = new Date()): string {
   return 'once'
 }
 
-export function rotationOwner(task: Task, d = new Date()): string | undefined {
-  if (!task.assignees.length) return undefined
-  return task.assignees[weekIndex(d) % task.assignees.length]
+/**
+ * Who owns each rotation chore this week, balanced across children:
+ * each chore starts from its own weekly turn, then goes to the first child in
+ * its order who has the fewest rotation chores so far this week. A chore
+ * already done (or waiting for approval) this period stays with whoever did it.
+ */
+export function rotationOwners(state: AppState, d = new Date()): Map<string, string> {
+  const owners = new Map<string, string>()
+  const load = new Map<string, number>()
+  const week = weekIndex(d)
+  for (const task of state.tasks) {
+    if (!task.active || task.hidden || task.kind !== 'rotation' || !task.assignees.length) continue
+    const n = task.assignees.length
+    let owner = currentCompletion(state, task, undefined, d)?.memberId
+    if (!owner) {
+      let best = Infinity
+      for (let i = 0; i < n; i++) {
+        const id = task.assignees[(week + i) % n]
+        const l = load.get(id) ?? 0
+        if (l < best) { best = l; owner = id }
+      }
+    }
+    owners.set(task.id, owner!)
+    load.set(owner!, (load.get(owner!) ?? 0) + 1)
+  }
+  return owners
+}
+
+export function rotationOwner(state: AppState, task: Task, d = new Date()): string | undefined {
+  return rotationOwners(state, d).get(task.id)
 }
 
 const live = (c: Completion) => c.status !== 'rejected'
@@ -70,15 +97,16 @@ export function tasksFor(state: AppState, member: Member, d = new Date()) {
   const chores: TodayItem[] = []
   const homework: TodayItem[] = []
   const bounties: TodayItem[] = []
+  const owners = rotationOwners(state, d)
 
   for (const task of state.tasks) {
-    if (!task.active) continue
+    if (!task.active || task.hidden) continue
     switch (task.kind) {
       case 'routine':
         if (task.assignees.includes(member.id)) routine.push({ task, done: currentCompletion(state, task, member.id, d) })
         break
       case 'rotation':
-        if (rotationOwner(task, d) === member.id) chores.push({ task, done: currentCompletion(state, task, member.id, d) })
+        if (owners.get(task.id) === member.id) chores.push({ task, done: currentCompletion(state, task, member.id, d) })
         break
       case 'oneoff':
         if (task.assignees.includes(member.id)) {

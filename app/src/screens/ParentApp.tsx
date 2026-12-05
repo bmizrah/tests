@@ -120,7 +120,7 @@ function Tasks({ member }: { member: Member }) {
     .filter((g) => g.list.length)
 
   const who = (t: Task) => {
-    if (t.kind === 'rotation') return `השבוע: ${name(rotationOwner(t) ?? '')} · סבב: ${t.assignees.map(name).join(' ← ')}`
+    if (t.kind === 'rotation') return `${t.hidden ? '' : `השבוע: ${name(rotationOwner(state, t) ?? '')} · `}סבב: ${t.assignees.map(name).join(' ← ')}`
     if (t.kind === 'bounty') return t.assignees.length ? t.assignees.map(name).join(', ') : 'פתוח לכולם'
     return t.assignees.length === kids.length ? 'כל הילדים' : t.assignees.map(name).join(', ')
   }
@@ -129,12 +129,28 @@ function Tasks({ member }: { member: Member }) {
     const lo = Math.min(...values), hi = Math.max(...values)
     return lo === hi ? `+${lo}` : `+${lo}–${hi}`
   }
+  const active = state.tasks.filter((t) => t.active)
+  const titles = new Set(active.map((t) => t.title))
   const addPack = () => {
-    if (!confirm('להוסיף 8 משימות מותאמות גיל? (אפשר לערוך או למחוק כל אחת אחר כך)')) return
     const teens = kids.filter((k) => k.role === 'teen').map((k) => k.id)
     const young = kids.filter((k) => k.role === 'kid').map((k) => k.id)
-    dispatch({ type: 'addTasks', tasks: agePack(teens, young, member.id) })
+    // Never add a task that is already in the list (pressing twice used to duplicate everything).
+    const fresh = agePack(teens, young, member.id).filter((t) => !titles.has(t.title))
+    if (!fresh.length) { alert('כל המשימות לפי גיל כבר נמצאות ברשימה.'); return }
+    if (!confirm(`להוסיף ${fresh.length} משימות מותאמות גיל? (אפשר להסתיר, לערוך או למחוק כל אחת אחר כך)`)) return
+    dispatch({ type: 'addTasks', tasks: fresh })
   }
+
+  // Same kind, title, frequency and children = a duplicate; the oldest copy is kept.
+  const seen = new Set<string>()
+  const duplicates = active.filter((t) => {
+    const key = [t.kind, t.title, t.recurrence, [...t.assignees].sort().join(',')].join('|')
+    if (seen.has(key)) return true
+    seen.add(key)
+    return false
+  })
+  const [confirmDel, setConfirmDel] = useState<string | null>(null)
+  const hiddenCount = active.filter((t) => t.hidden).length
 
   return (
     <>
@@ -142,23 +158,49 @@ function Tasks({ member }: { member: Member }) {
         <button onClick={() => setEditing('new')} className={btnPrimary}>+ משימה חדשה</button>
         <button onClick={addPack} className={btnGhost}>✨ משימות לפי גיל</button>
       </div>
-      <p className="text-xs text-slate-400 -mt-3 mb-4 px-1">לוחצים על משימה כדי לערוך אותה.</p>
+      {duplicates.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 mb-4 flex items-center gap-3">
+          <span className="flex-1 text-sm text-amber-900">נמצאו {duplicates.length} משימות כפולות. הילדים רואים אותן כמה פעמים.</span>
+          <button className="rounded-xl bg-amber-500 text-white font-semibold px-3 py-2 text-sm"
+            onClick={() => duplicates.forEach((t) => dispatch({ type: 'archiveTask', taskId: t.id }))}>🧹 להסיר כפולות</button>
+        </div>
+      )}
+      <p className="text-xs text-slate-400 -mt-3 mb-4 px-1">
+        לוחצים על משימה כדי לערוך אותה. 👁️ = הילדים רואים אותה, 🙈 = מוסתרת מהילדים (נשארת כאן ואפשר להחזיר).
+        {hiddenCount > 0 && ` כרגע ${hiddenCount} מוסתרות.`}
+      </p>
       {groups.map(({ k, list }) => (
         <Section key={k} title={KIND_LABEL[k]}>
           <div className="grid gap-2">
             {list.map((t) => (
-              <div key={t.id} className="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3 overflow-hidden">
-                <button onClick={() => setEditing(t)} className="flex-1 min-w-0 overflow-hidden flex items-center gap-3 text-right">
+              <div key={t.id} className={`rounded-2xl border p-3 flex items-center gap-2 overflow-hidden ${t.hidden ? 'bg-slate-50 border-dashed border-slate-300' : 'bg-white border-slate-200'}`}>
+                <button onClick={() => setEditing(t)} className={`flex-1 min-w-0 overflow-hidden flex items-center gap-3 text-right ${t.hidden ? 'opacity-50' : ''}`}>
                   <span className="text-2xl">{t.icon}</span>
                   <span className="flex-1 min-w-0">
                     <span className="block font-semibold">{t.title} <span className="text-sm font-normal text-slate-500">{pointsLabel(t)}</span></span>
                     <span className="block text-xs text-slate-500 truncate">
-                      {who(t)}{t.recurrence === 'daily' ? ' · יומי' : t.recurrence === 'weekly' ? ' · שבועי' : ''}{t.needsApproval ? ' · באישור' : ''}{t.dueDate ? ` · עד ${t.dueDate}` : ''}
+                      {t.hidden ? 'מוסתרת מהילדים · ' : ''}{who(t)}{t.recurrence === 'daily' ? ' · יומי' : t.recurrence === 'weekly' ? ' · שבועי' : ''}{t.needsApproval ? ' · באישור' : ''}{t.dueDate ? ` · עד ${t.dueDate}` : ''}
                     </span>
                   </span>
                 </button>
-                <button onClick={() => confirm(`להסיר את "${t.title}"?`) && dispatch({ type: 'archiveTask', taskId: t.id })}
-                  className="text-slate-400 text-sm px-2" aria-label="הסרה">🗑️</button>
+                {confirmDel === t.id ? (
+                  <div className="flex gap-1 shrink-0">
+                    <button className="rounded-lg bg-rose-600 text-white text-sm px-2 py-1"
+                      onClick={() => { dispatch({ type: 'archiveTask', taskId: t.id }); setConfirmDel(null) }}>למחוק</button>
+                    <button className="rounded-lg bg-slate-100 text-sm px-2 py-1" onClick={() => setConfirmDel(null)}>ביטול</button>
+                  </div>
+                ) : (
+                  <div className="flex gap-1 shrink-0">
+                    {t.kind !== 'homework' && (
+                      <button onClick={() => dispatch({ type: 'updateTask', taskId: t.id, patch: { hidden: !t.hidden } })}
+                        className={`w-10 h-10 rounded-xl text-lg ${t.hidden ? 'bg-slate-200' : 'bg-emerald-50'}`}
+                        aria-label={t.hidden ? 'להציג לילדים' : 'להסתיר מהילדים'} title={t.hidden ? 'להציג לילדים' : 'להסתיר מהילדים'}>
+                        {t.hidden ? '🙈' : '👁️'}
+                      </button>
+                    )}
+                    <button onClick={() => setConfirmDel(t.id)} className="w-10 h-10 rounded-xl bg-rose-50 text-lg" aria-label="מחיקה" title="מחיקה">🗑️</button>
+                  </div>
+                )}
               </div>
             ))}
           </div>
