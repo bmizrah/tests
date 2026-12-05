@@ -17,6 +17,7 @@ The user is new to Claude Code: explain steps simply, in Hebrew, one step at a t
   - `lib/game.ts` – points, levels, streaks, chore rotation; `taskPoints` = per-child (age-adjusted) points
   - `lib/wallet.ts` – pocket money + savings deposit math ("bank of dad": daily simple interest, doubled if untouched to the end)
   - `agePack.ts` – age-appropriate task pack parents can add
+  - `taskLibrary.ts` – parents' library of ready-made chores/routines (category, age, [teen,kid] points); used ones marked, no duplicates
   - `screens/` – ChildApp (kid/teen skins), ParentApp, Family, Shopping, Wallet (kid money + parent wallets), Settings (parents)
 - `app/server` – Node (≥22.13) HTTP server: SQLite (`node:sqlite`) in `app/data`, Server-Sent Events for live sync, family code + parent PIN auth, daily Shufersal catalog sync
 - `docs/DECISIONS.md` – product/tech decision log. **Update it whenever a decision is made.**

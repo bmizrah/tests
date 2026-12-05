@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Avatar, BottomNav, Empty, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
-import { children, rotationOwner } from '../lib/game'
+import { DAY_LETTERS, children, daysLabel, rotationOwner } from '../lib/game'
 import { useStore } from '../store'
 import type { Member, Task, TaskKind } from '../types'
 import { Family } from './Family'
 import { agePack } from '../agePack'
+import { LIBRARY, LIBRARY_CATS, sameTitle, type LibraryItem } from '../taskLibrary'
 import { Settings } from './Settings'
 import { Shopping } from './Shopping'
 import { Testing } from './Testing'
@@ -110,9 +111,28 @@ function Approvals() {
   )
 }
 
+type TaskView = 'kind' | 'child' | 'library'
+type NewTaskTemplate = Partial<Omit<Task, 'id' | 'active' | 'createdAt'>>
+
+/** A library item → a prefilled new task: the right kids by age, age-adjusted points. */
+function fromLibrary(item: LibraryItem, kids: Member[]): NewTaskTemplate {
+  const fits = kids.filter((k) => item.for === 'all' || k.role === item.for)
+  const [teenPts, kidPts] = item.points
+  const base = item.for === 'kid' ? kidPts : teenPts
+  const pointsFor = teenPts !== kidPts ? Object.fromEntries(fits.filter((k) => k.role === 'kid').map((k) => [k.id, kidPts])) : undefined
+  return {
+    title: item.title, icon: item.icon, kind: item.kind, recurrence: item.recurrence, points: base,
+    pointsFor: pointsFor && Object.keys(pointsFor).length && base !== kidPts ? pointsFor : undefined,
+    assignees: item.kind === 'bounty' && item.for === 'all' ? [] : fits.map((k) => k.id),
+    needsApproval: !!item.needsApproval, days: item.days,
+  }
+}
+
 function Tasks({ member }: { member: Member }) {
   const { state, dispatch } = useStore()
   const [editing, setEditing] = useState<Task | 'new' | null>(null)
+  const [template, setTemplate] = useState<NewTaskTemplate | undefined>()
+  const [view, setView] = useState<TaskView>('kind')
   const kids = children(state)
   const name = (id: string) => state.members.find((m) => m.id === id)?.name ?? ''
   const groups = (['routine', 'rotation', 'oneoff', 'bounty', 'homework'] as TaskKind[])
@@ -124,6 +144,8 @@ function Tasks({ member }: { member: Member }) {
     if (t.kind === 'bounty') return t.assignees.length ? t.assignees.map(name).join(', ') : 'פתוח לכולם'
     return t.assignees.length === kids.length ? 'כל הילדים' : t.assignees.map(name).join(', ')
   }
+  const freq = (t: Task) =>
+    t.recurrence === 'daily' ? ` · ${daysLabel(t.days) || 'כל יום'}` : t.recurrence === 'weekly' ? ' · פעם בשבוע' : ''
   const pointsLabel = (t: Task) => {
     const values = [t.points, ...Object.values(t.pointsFor ?? {})]
     const lo = Math.min(...values), hi = Math.max(...values)
@@ -136,35 +158,137 @@ function Tasks({ member }: { member: Member }) {
     dispatch({ type: 'addTasks', tasks: agePack(teens, young, member.id) })
   }
 
+  const openNew = (tpl?: NewTaskTemplate) => { setTemplate(tpl); setEditing('new') }
+  const row = (t: Task, extra?: string) => (
+    <div key={t.id} className="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3 overflow-hidden">
+      <button onClick={() => setEditing(t)} className="flex-1 min-w-0 overflow-hidden flex items-center gap-3 text-right">
+        <span className="text-2xl">{t.icon}</span>
+        <span className="flex-1 min-w-0">
+          <span className="block font-semibold">{t.title} <span className="text-sm font-normal text-slate-500">{pointsLabel(t)}</span></span>
+          <span className="block text-xs text-slate-500 truncate">
+            {extra ?? who(t)}{freq(t)}{t.needsApproval ? ' · באישור' : ''}{t.dueDate ? ` · עד ${t.dueDate}` : ''}
+          </span>
+        </span>
+      </button>
+      <button onClick={() => confirm(`להסיר את "${t.title}"?`) && dispatch({ type: 'archiveTask', taskId: t.id })}
+        className="text-slate-400 text-sm px-2" aria-label="הסרה">🗑️</button>
+    </div>
+  )
+
   return (
     <>
+      <div className="grid grid-cols-3 gap-1 bg-slate-200/70 rounded-2xl p-1 mb-4 text-sm font-semibold">
+        {([['kind', 'לפי סוג'], ['child', 'לפי ילד'], ['library', '📚 מאגר']] as const).map(([id, label]) => (
+          <button key={id} onClick={() => setView(id)} className={`rounded-xl py-2 ${view === id ? 'bg-white shadow-sm' : 'text-slate-600'}`}>{label}</button>
+        ))}
+      </div>
+      {view === 'library' && <Library kids={kids} onPick={(item) => {
+        // Already in use → edit that task (e.g. add another child) instead of creating a duplicate.
+        const existing = state.tasks.find((t) => t.active && sameTitle(t.title, item.title))
+        if (existing) setEditing(existing)
+        else openNew(fromLibrary(item, kids))
+      }} />}
+      {view === 'child' && <ByChild kids={kids} row={row} name={name} />}
+      {view === 'kind' && (<>
       <div className="grid grid-cols-2 gap-2 mb-5">
-        <button onClick={() => setEditing('new')} className={btnPrimary}>+ משימה חדשה</button>
+        <button onClick={() => openNew()} className={btnPrimary}>+ משימה חדשה</button>
         <button onClick={addPack} className={btnGhost}>✨ משימות לפי גיל</button>
       </div>
-      <p className="text-xs text-slate-400 -mt-3 mb-4 px-1">לוחצים על משימה כדי לערוך אותה.</p>
+      <p className="text-xs text-slate-400 -mt-3 mb-4 px-1">לוחצים על משימה כדי לערוך אותה. רעיונות מוכנים יש ב"📚 מאגר".</p>
       {groups.map(({ k, list }) => (
         <Section key={k} title={KIND_LABEL[k]}>
           <div className="grid gap-2">
-            {list.map((t) => (
-              <div key={t.id} className="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3 overflow-hidden">
-                <button onClick={() => setEditing(t)} className="flex-1 min-w-0 overflow-hidden flex items-center gap-3 text-right">
-                  <span className="text-2xl">{t.icon}</span>
-                  <span className="flex-1 min-w-0">
-                    <span className="block font-semibold">{t.title} <span className="text-sm font-normal text-slate-500">{pointsLabel(t)}</span></span>
-                    <span className="block text-xs text-slate-500 truncate">
-                      {who(t)}{t.recurrence === 'daily' ? ' · יומי' : t.recurrence === 'weekly' ? ' · שבועי' : ''}{t.needsApproval ? ' · באישור' : ''}{t.dueDate ? ` · עד ${t.dueDate}` : ''}
-                    </span>
-                  </span>
-                </button>
-                <button onClick={() => confirm(`להסיר את "${t.title}"?`) && dispatch({ type: 'archiveTask', taskId: t.id })}
-                  className="text-slate-400 text-sm px-2" aria-label="הסרה">🗑️</button>
-              </div>
-            ))}
+            {list.map((t) => row(t))}
           </div>
         </Section>
       ))}
-      {editing && <TaskForm task={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} kids={kids} createdBy={member.id} />}
+      </>)}
+      {editing && <TaskForm task={editing === 'new' ? undefined : editing} template={editing === 'new' ? template : undefined}
+        onClose={() => setEditing(null)} kids={kids} createdBy={member.id} />}
+    </>
+  )
+}
+
+/** Per child: everything that child does – routines, this week's rotations, one-offs. */
+function ByChild({ kids, row, name }: { kids: Member[]; row: (t: Task, extra?: string) => React.ReactNode; name: (id: string) => string }) {
+  const { state } = useStore()
+  const active = state.tasks.filter((t) => t.active && t.kind !== 'homework')
+  return (
+    <>
+      <p className="text-xs text-slate-400 mb-4 px-1">מה כל ילד עושה. לוחצים על משימה כדי לשנות למי היא שייכת.</p>
+      {kids.map((k) => {
+        const routines = active.filter((t) => t.kind === 'routine' && t.assignees.includes(k.id))
+        const rotations = active.filter((t) => t.kind === 'rotation' && t.assignees.includes(k.id))
+        const other = active.filter((t) => (t.kind === 'oneoff' || t.kind === 'bounty') && t.assignees.includes(k.id))
+        return (
+          <Section key={k.id} title={`${k.emoji} ${k.name}`}>
+            <div className="grid gap-2">
+              {!routines.length && !rotations.length && !other.length && <Empty>עוד אין משימות</Empty>}
+              {routines.length > 0 && <div className="text-xs font-semibold text-slate-500 mt-1">שגרה</div>}
+              {routines.map((t) => row(t, 'שגרה'))}
+              {rotations.length > 0 && <div className="text-xs font-semibold text-slate-500 mt-1">תורנויות</div>}
+              {rotations.map((t) => {
+                const owner = rotationOwner(t)
+                return row(t, owner === k.id ? '⭐ התור שלו/ה השבוע' : `השבוע: ${name(owner ?? '')}`)
+              })}
+              {other.length > 0 && <div className="text-xs font-semibold text-slate-500 mt-1">משימות נוספות</div>}
+              {other.map((t) => row(t, KIND_LABEL[t.kind]))}
+            </div>
+          </Section>
+        )
+      })}
+    </>
+  )
+}
+
+const FOR_LABEL = { kid: 'לקטנים', teen: 'לגדולים', all: 'לכולם' } as const
+
+/** Ready-made ideas. Items already in use are marked, so nothing gets added twice. */
+function Library({ kids, onPick }: { kids: Member[]; onPick: (item: LibraryItem) => void }) {
+  const { state } = useStore()
+  const [cat, setCat] = useState<string>('הכול')
+  const [age, setAge] = useState<'all' | 'kid' | 'teen'>('all')
+  const used = (item: LibraryItem) => state.tasks.some((t) => t.active && sameTitle(t.title, item.title))
+  const list = LIBRARY.filter((i) => (cat === 'הכול' || i.cat === cat) && (age === 'all' || i.for === 'all' || i.for === age))
+  const cats = LIBRARY_CATS.filter((c) => list.some((i) => i.cat === c))
+  const typeLabel = (i: LibraryItem) =>
+    `${i.kind === 'routine' ? 'שגרה' : i.kind === 'rotation' ? 'תורנות' : 'פתוחה'} · ${
+      i.recurrence === 'daily' ? daysLabel(i.days) || 'כל יום' : i.recurrence === 'weekly' ? 'שבועי' : 'מתי שצריך'}`
+  const pts = (i: LibraryItem) => (i.for === 'teen' ? `+${i.points[0]}` : i.for === 'kid' ? `+${i.points[1]}` : i.points[0] === i.points[1] ? `+${i.points[0]}` : `+${i.points[0]}–${i.points[1]}`)
+  void kids
+  return (
+    <>
+      <p className="text-xs text-slate-500 mb-3 px-1">{LIBRARY.length} רעיונות מוכנים. בוחרים אחד, מחליטים למי, ושומרים. מה שכבר בשימוש מסומן ✓ (לחיצה עליו פותחת אותו לעריכה).</p>
+      <div className="flex gap-1.5 overflow-x-auto pb-2 mb-2 -mx-1 px-1">
+        {['הכול', ...LIBRARY_CATS].map((c) => (
+          <button key={c} onClick={() => setCat(c)} className={`shrink-0 rounded-full px-3 py-1 text-sm border ${cat === c ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 bg-white'}`}>{c}</button>
+        ))}
+      </div>
+      <div className="grid grid-cols-3 gap-1 mb-4 text-sm">
+        {([['all', 'כל הגילים'], ['kid', 'לקטנים'], ['teen', 'לגדולים']] as const).map(([id, l]) => (
+          <button key={id} onClick={() => setAge(id)} className={`rounded-xl py-1.5 border ${age === id ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 bg-white'}`}>{l}</button>
+        ))}
+      </div>
+      {cats.map((c) => (
+        <Section key={c} title={c}>
+          <div className="grid gap-2">
+            {list.filter((i) => i.cat === c).map((i) => {
+              const inUse = used(i)
+              return (
+                <button key={i.title} onClick={() => onPick(i)}
+                  className={`rounded-2xl border p-3 flex items-center gap-3 text-right overflow-hidden ${inUse ? 'bg-slate-50 border-slate-200 opacity-60' : 'bg-white border-slate-200'}`}>
+                  <span className="text-2xl">{i.icon}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block font-semibold">{i.title} <span className="text-sm font-normal text-slate-500">{pts(i)}</span></span>
+                    <span className="block text-xs text-slate-500 truncate">{typeLabel(i)} · {FOR_LABEL[i.for]}</span>
+                  </span>
+                  <span className={`shrink-0 text-sm font-semibold ${inUse ? 'text-emerald-600' : 'text-indigo-600'}`}>{inUse ? '✓ בשימוש' : '+ להוסיף'}</span>
+                </button>
+              )
+            })}
+          </div>
+        </Section>
+      ))}
     </>
   )
 }
@@ -172,8 +296,11 @@ function Tasks({ member }: { member: Member }) {
 const ICONS = ['🧹', '🍽️', '🗑️', '🧺', '🛏️', '🐶', '🌱', '🚗', '🛒', '📚', '🎒', '🧽', '🕯️', '⭐', '🍳', '🧸', '🚶', '🛍️']
 
 /** Create a task, or edit an existing one (`task`). */
-function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: () => void; kids: Member[]; createdBy: string }) {
+function TaskForm({ task: existing, template, onClose, kids, createdBy }: {
+  task?: Task; template?: NewTaskTemplate; onClose: () => void; kids: Member[]; createdBy: string
+}) {
   const { dispatch } = useStore()
+  const task = existing ?? template
   const [f, setF] = useState({
     title: task?.title ?? '',
     icon: task?.icon ?? '🧹',
@@ -183,6 +310,7 @@ function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: ()
     assignees: task?.assignees ?? kids.map((k) => k.id),
     needsApproval: task?.needsApproval ?? true,
     pointsFor: task?.pointsFor ?? ({} as Record<string, number>),
+    days: task?.days ?? ([] as number[]),
   })
   const [perChild, setPerChild] = useState(!!task?.pointsFor && Object.keys(task.pointsFor).length > 0)
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }))
@@ -199,14 +327,16 @@ function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: ()
     : undefined
 
   const save = () => {
-    const data = { ...f, title: f.title.trim(), pointsFor: pointsFor && Object.keys(pointsFor).length ? pointsFor : undefined }
-    if (task) dispatch({ type: 'updateTask', taskId: task.id, patch: data })
+    // [] / {} rather than undefined: undefined is dropped on the way to the server, so an edit could not clear them.
+    const days = f.recurrence === 'daily' && f.days.length < 7 ? [...f.days].sort() : []
+    const data = { ...f, title: f.title.trim(), days, pointsFor: pointsFor ?? {} }
+    if (existing) dispatch({ type: 'updateTask', taskId: existing.id, patch: data })
     else dispatch({ type: 'addTask', task: { ...data, createdBy } })
     onClose()
   }
 
   return (
-    <Sheet open onClose={onClose} title={task ? 'עריכת משימה' : 'משימה חדשה'}>
+    <Sheet open onClose={onClose} title={existing ? 'עריכת משימה' : 'משימה חדשה'}>
       <Field label="מה המשימה?">
         <input className={inputCls} value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="למשל: להאכיל את הכלב" />
       </Field>
@@ -236,6 +366,22 @@ function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: ()
               </button>
             ))}
           </div>
+          {f.recurrence === 'daily' && (
+            <div className="mt-2">
+              <div className="flex gap-1">
+                {DAY_LETTERS.map((l, d) => {
+                  const on = !f.days.length || f.days.includes(d)
+                  const flip = () => {
+                    const cur = f.days.length ? f.days : [0, 1, 2, 3, 4, 5, 6]
+                    const next = cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d]
+                    set('days', next.length === 7 ? [] : next)
+                  }
+                  return <button key={d} onClick={flip} className={`flex-1 rounded-lg py-1.5 text-sm border ${on ? 'border-indigo-500 bg-indigo-50 font-semibold' : 'border-slate-200 text-slate-400'}`}>{l}</button>
+                })}
+              </div>
+              <div className="text-xs text-slate-400 mt-1">{f.days.length ? `רק בימים: ${daysLabel(f.days)}` : 'כל ימות השבוע. לוחצים על יום כדי לבטל אותו (למשל: תיק רק בימי לימודים).'}</div>
+            </div>
+          )}
         </Field>
       )}
       {!homework && (

@@ -30,6 +30,8 @@ export interface Task {
   /** For rotation: the rotation order. For bounty: empty = all children. */
   assignees: string[]
   needsApproval: boolean
+  /** Daily tasks only: days of the week it applies (0 = Sunday … 6 = Saturday). Empty/missing = every day. */
+  days?: number[]
   /** Optional per-child points (age-adjusted); falls back to `points`. */
   pointsFor?: Record<string, number>
   /** YYYY-MM-DD, homework only */

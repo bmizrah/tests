@@ -64,6 +64,20 @@ export interface TodayItem {
   done?: Completion
 }
 
+/** Daily tasks can be limited to some days of the week (e.g. pack the school bag Sun–Thu). */
+export const activeOn = (task: Task, d = new Date()) =>
+  task.recurrence !== 'daily' || !task.days?.length || task.days.includes(d.getDay())
+
+const HE_DAY_LETTERS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳']
+export const DAY_LETTERS = HE_DAY_LETTERS
+/** "א׳–ה׳" style label for a set of days; empty = every day. */
+export function daysLabel(days?: number[]): string {
+  if (!days?.length || days.length === 7) return ''
+  const s = [...days].sort()
+  const contiguous = s.every((d, i) => i === 0 || d === s[i - 1] + 1)
+  return contiguous && s.length > 2 ? `${HE_DAY_LETTERS[s[0]]}–${HE_DAY_LETTERS[s[s.length - 1]]}` : s.map((d) => HE_DAY_LETTERS[d]).join(' ')
+}
+
 /** Tasks shown to a member right now, grouped by section. */
 export function tasksFor(state: AppState, member: Member, d = new Date()) {
   const routine: TodayItem[] = []
@@ -72,7 +86,7 @@ export function tasksFor(state: AppState, member: Member, d = new Date()) {
   const bounties: TodayItem[] = []
 
   for (const task of state.tasks) {
-    if (!task.active) continue
+    if (!task.active || !activeOn(task, d)) continue
     switch (task.kind) {
       case 'routine':
         if (task.assignees.includes(member.id)) routine.push({ task, done: currentCompletion(state, task, member.id, d) })

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Avatar, Sheet, Toast, btnPrimary, inputCls } from './components/ui'
-import { coinsOf, levelInfo, xpOf } from './lib/game'
+import { coinsOf, dayKey, levelInfo, xpOf } from './lib/game'
 import { ChildApp } from './screens/ChildApp'
 import { ParentApp } from './screens/ParentApp'
 import { StoreProvider, api, useStore } from './store'
@@ -115,6 +115,16 @@ function Shell() {
     try { if (who) localStorage.setItem(WHO, who); else localStorage.removeItem(WHO) } catch { /* ignore */ }
   }, [who])
 
+  // Re-render when the date changes – phones keep the app open overnight, and daily tasks must reset in the morning.
+  const [today, setToday] = useState(dayKey())
+  useEffect(() => {
+    const check = () => setToday(dayKey())
+    const t = setInterval(check, 60_000)
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('focus', check)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', check); window.removeEventListener('focus', check) }
+  }, [])
+
   const member = state.members.find((m) => m.id === who)
   // Parent mode expired (or never unlocked on this device) → back to the picker.
   const locked = member?.role === 'parent' && parentId !== member.id
@@ -130,9 +140,11 @@ function Shell() {
           🧪 מצב ניסיון – בסוף הכול יכול לחזור לאיך שהיה
         </div>
       )}
-      {!member || locked ? <Picker onPick={setWho} />
-        : member.role === 'parent' ? <ParentApp member={member} onSwitch={back} />
-        : <ChildApp key={member.id} member={member} onSwitch={back} />}
+      <div key={today}>
+        {!member || locked ? <Picker onPick={setWho} />
+          : member.role === 'parent' ? <ParentApp member={member} onSwitch={back} />
+          : <ChildApp key={member.id} member={member} onSwitch={back} />}
+      </div>
     </>
   )
 }
