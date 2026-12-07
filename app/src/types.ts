@@ -91,19 +91,17 @@ export interface AllowanceSettings {
   base: number
   /** Max ₪ per calendar month that can come from converting coins. */
   bonusCap: number
-  /** Length of a savings deposit, in months. */
+  /** Months until dad's gift (a deposit left untouched this long gets dad's gift). */
   termMonths: number
 }
 
 export interface WalletSettings {
   /** Coins per ₪1. */
   coinsPerShekel: number
-  /** Annual simple interest, e.g. 0.1 = 10%. */
-  annualRate: number
-  /** Max ₪ in open deposits per child. */
+  /** Max ₪ (net of withdrawals) a child can have invested at once. */
   depositCap: number
-  /** Parent doubles the interest when a deposit is held to the end untouched. */
-  doubleAtEnd: boolean
+  /** Max ₪ dad adds ("🎁 a gift from dad") per child to deposits that are still waiting for their gift date. */
+  giftCap: number
   members: Record<string, AllowanceSettings>
 }
 
@@ -131,19 +129,41 @@ export interface LedgerEntry {
   at: number
 }
 
+/**
+ * Money a child put into the "S&P 500" savings (docs/DECISIONS.md, section W).
+ * It buys index units at that day's close; its value moves with the real index.
+ * On `end` dad adds his gift (if nothing was taken out before, in proportion to what stayed) – the gift is invested too.
+ */
 export interface Deposit {
   id: string
   memberId: string
+  /** ₪ the child put in. */
   principal: number
   start: number
+  /** Gift date. */
   end: number
-  annualRate: number
-  doubleAtEnd: boolean
-  withdrawals: { amount: number; at: number }[]
+  /** S&P 500 close used to buy (the last close on or before `start`). */
+  startIndex: number
+  /** Index units bought = principal / startIndex. */
+  units: number
+  /** ₪ dad promised to add on `end` if nothing is withdrawn before it. */
+  gift: number
+  /** ₪ taken out, and the index units that sold. */
+  withdrawals: { amount: number; at: number; units: number }[]
   status: 'open' | 'closed'
-  /** ₪ returned to the wallet when closed (matured or fully withdrawn). */
-  paidOut?: number
   closedAt?: number
+}
+
+/** A savings goal the child picked, e.g. AirPods. */
+export interface SavingsGoal {
+  name: string
+  amount: number
+}
+
+export interface MarketData {
+  /** S&P 500 daily closes, oldest first: [YYYY-MM-DD, close]. */
+  spx: [string, number][]
+  updatedAt: number
 }
 
 export interface ShoppingItem {
@@ -232,6 +252,10 @@ export interface AppState {
   shopping: Shopping
   ledger: LedgerEntry[]
   deposits: Deposit[]
+  /** Per child. */
+  savingsGoals?: Record<string, SavingsGoal>
+  /** Kept up to date by the server (FRED). */
+  market?: MarketData
   /** Set while the family is in test mode – the server keeps a snapshot to return to. */
   sandbox?: { startedAt: number; by: string; daysAdvanced: number }
 }

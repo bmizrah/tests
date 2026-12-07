@@ -32,7 +32,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
       <Section title="💵 דמי כיס ותקופת חיסכון">
         <div className="bg-slate-50 rounded-2xl p-3 grid gap-2">
           <div className="grid grid-cols-[1fr_auto_auto_auto] gap-2 text-xs text-slate-500 items-end">
-            <span /><span className="w-20 text-center">בסיס ₪/חודש</span><span className="w-20 text-center">בונוס עד ₪</span><span className="w-20 text-center">חיסכון (חודשים)</span>
+            <span /><span className="w-20 text-center">בסיס ₪/חודש</span><span className="w-20 text-center">בונוס עד ₪</span><span className="w-20 text-center">מתנה אחרי (חודשים)</span>
           </div>
           {kids.map((k) => {
             const m = w.members[k.id] ?? { base: 0, bonusCap: 0, termMonths: 6 }
@@ -53,18 +53,17 @@ export function Settings({ onClose }: { onClose: () => void }) {
           <Field label={`כמה ${currency} = ₪1`}>
             <input className={inputCls} inputMode="numeric" value={w.coinsPerShekel} onChange={(e) => setW({ ...w, coinsPerShekel: Math.max(1, num(e.target.value)) })} />
           </Field>
-          <Field label="ריבית שנתית %">
-            <input className={inputCls} inputMode="decimal" value={Math.round(w.annualRate * 1000) / 10} onChange={(e) => setW({ ...w, annualRate: num(e.target.value) / 100 })} />
-          </Field>
-          <Field label="תקרת חיסכון לילד ₪">
+          <Field label="תקרת השקעה לילד ₪">
             <input className={inputCls} inputMode="numeric" value={w.depositCap} onChange={(e) => setW({ ...w, depositCap: num(e.target.value) })} />
           </Field>
-          <label className="flex items-center gap-2 mt-6">
-            <input type="checkbox" checked={w.doubleAtEnd} onChange={(e) => setW({ ...w, doubleAtEnd: e.target.checked })} className="w-5 h-5 accent-indigo-600" />
-            <span className="text-sm">הכפלת ריבית למי שמחזיק עד הסוף</span>
-          </label>
+          <Field label="🎁 מתנה מאבא עד ₪">
+            <input className={inputCls} inputMode="numeric" value={w.giftCap} onChange={(e) => setW({ ...w, giftCap: num(e.target.value) })} />
+          </Field>
         </div>
-        <p className="text-xs text-slate-400 px-1">שינוי ריבית או הכפלה חל על חסכונות חדשים בלבד. חסכונות קיימים נשארים בתנאים שבהם נפתחו.</p>
+        <p className="text-xs text-slate-400 px-1">
+          החיסכון צמוד למדד S&amp;P 500 האמיתי. מי שלא מושך עד תאריך המתנה מקבל מאבא סכום כמו שהפקיד (עד התקרה, לכל ההפקדות שמחכות למתנה).
+          שינוי חל על הפקדות חדשות בלבד.
+        </p>
       </Section>
 
       <button className={`${btnPrimary} w-full mb-6`} onClick={save}>שמירת ההגדרות</button>

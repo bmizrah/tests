@@ -15,6 +15,7 @@ import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import { ACTION_TYPES, migrate, reducer, requiresParent, type Action } from '../src/logic/reducer'
 import { createSeed } from '../src/seed'
+import { dayOf, parseFredCsv } from '../src/lib/market'
 import { shufersalCode } from '../src/lib/shufersalCart'
 import type { AppState, FamilyCoupon } from '../src/types'
 import {
@@ -62,6 +63,27 @@ function commit(next: AppState) {
   kvSet('rev', rev)
   const msg = `event: state\ndata: ${JSON.stringify({ rev, state })}\n\n`
   for (const c of clients) c.write(msg)
+}
+
+// ---------- S&P 500 (kids' savings) ----------
+// Daily closes from FRED (the St. Louis Fed's public data). Kept in the shared state so browser and server value
+// savings the same way: the last year, or from the oldest open investment if that's earlier.
+
+async function syncMarket() {
+  try {
+    const oldest = Math.min(Date.now() - 400 * 864e5, ...state.deposits.filter((d) => d.status === 'open').map((d) => d.start - 10 * 864e5))
+    const url = `https://fred.stlouisfed.org/graph/fredgraph.csv?id=SP500&cosd=${dayOf(oldest)}`
+    const res = await fetch(url, { signal: AbortSignal.timeout(30_000) })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const spx = parseFredCsv(await res.text())
+    if (spx.length < 20) throw new Error(`too few rows (${spx.length})`)
+    const last = state.market?.spx.at(-1)
+    if (last && last[0] === spx.at(-1)![0] && last[1] === spx.at(-1)![1] && state.market!.spx.length === spx.length) return
+    commit({ ...state, market: { spx, updatedAt: Date.now() } })
+    console.log(`[market] S&P 500: ${spx.at(-1)![1]} (${spx.at(-1)![0]})`)
+  } catch (e) {
+    console.error('[market] sync failed:', e)
+  }
 }
 
 /** How often the family bought each product – bought-before items rank first in search. */
@@ -315,6 +337,8 @@ function start() {
   server.listen(PORT, HOST, () => {
     console.log(`\n🏡 הבית שלנו פועל: http://localhost:${PORT}\n`)
     scheduleCatalogSync()
+    void syncMarket()
+    setInterval(() => void syncMarket(), 3 * 3600_000).unref()
   })
 }
 

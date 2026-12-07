@@ -4,8 +4,9 @@
  * same action authoritatively, saves it, and broadcasts the result to every device.
  */
 import { addDays, coinsOf, dayKey, homeworkPoints, periodKey, taskPoints } from '../lib/game'
+import { indexAt } from '../lib/market'
 import {
-  addMonths, allowancePaid, closeNowAmount, convertedInMonth, depositBalance, isMatured, payoutAtEnd, round2, savingsTotal, walletBalance,
+  addMonths, allowancePaid, convertedInMonth, depositValue, giftFor, round2, savingsInvested, unitsHeld, walletBalance,
 } from '../lib/wallet'
 import { createSeed, defaultWallet } from '../seed'
 import type { AppState, Completion, FamilyGoal, LedgerEntry, Reward, ShoppingItem, Task, WalletSettings } from '../types'
@@ -47,7 +48,7 @@ export type Action =
   | { type: 'convertCoins'; memberId: string; coins: number }
   | { type: 'deposit'; memberId: string; amount: number }
   | { type: 'depositWithdraw'; depositId: string; amount: number }
-  | { type: 'depositClaim'; depositId: string }
+  | { type: 'setSavingsGoal'; memberId: string; name: string; amount: number }
   // testing
   | { type: 'resetActivity' }
   | { type: 'timeTravel'; days: number }
@@ -64,7 +65,7 @@ export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>
   'complete', 'undo', 'mentor', 'review', 'addTask', 'archiveTask', 'addTest', 'buy', 'grant', 'cancelPurchase',
   'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
-  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'depositClaim',
+  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal',
   'resetActivity', 'timeTravel',
 ])
 
@@ -85,8 +86,17 @@ export function migrate(s: AppState): AppState {
     shopping: s.shopping ?? { items: [], orders: [] },
     ledger: s.ledger ?? [],
     deposits: s.deposits ?? [],
-    settings: { ...s.settings, wallet: s.settings.wallet ?? defaultWallet() },
+    settings: { ...s.settings, wallet: walletWithDefaults(s.settings.wallet) },
   }
+}
+
+/** Older saved settings had interest fields instead of dad's gift cap. */
+function walletWithDefaults(w: WalletSettings | undefined): WalletSettings {
+  const d = defaultWallet()
+  if (!w) return d
+  const { annualRate: _r, doubleAtEnd: _d, ...rest } = w as WalletSettings & { annualRate?: number; doubleAtEnd?: boolean }
+  void _r; void _d
+  return { ...rest, giftCap: rest.giftCap ?? d.giftCap }
 }
 
 export function reducer(state: AppState, a: Action): AppState {
@@ -278,50 +288,50 @@ export function reducer(state: AppState, a: Action): AppState {
       return { ...state, ledger: [...state.ledger, entry({ memberId: a.memberId, kind: 'convert', amount, coins })] }
     }
     case 'deposit': {
+      // Buys S&P 500 units at today's close. Dad's gift is promised now and added on the gift date.
       const w = state.settings.wallet
       const amount = money(a.amount)
       const term = w.members[a.memberId]?.termMonths
-      if (!amount || !term || amount > walletBalance(state, a.memberId) || savingsTotal(state, a.memberId) + amount > w.depositCap) return state
       const now = Date.now()
+      const idx = indexAt(state.market, now)
+      if (!amount || !term || !idx || amount > walletBalance(state, a.memberId) || savingsInvested(state, a.memberId) + amount > w.depositCap + 1e-9) return state
       const id = uid()
       return {
         ...state,
         deposits: [...state.deposits, {
           id, memberId: a.memberId, principal: amount, start: now, end: addMonths(now, term),
-          annualRate: w.annualRate, doubleAtEnd: w.doubleAtEnd, withdrawals: [], status: 'open',
+          startIndex: idx, units: amount / idx, gift: giftFor(state, a.memberId, amount, now), withdrawals: [], status: 'open',
         }],
         ledger: [...state.ledger, entry({ memberId: a.memberId, kind: 'deposit', amount: -amount, depositId: id })],
       }
     }
     case 'depositWithdraw': {
+      // Sells units at today's close – whatever the market did is now real.
       const d = state.deposits.find((x) => x.id === a.depositId && x.status === 'open')
-      const amount = money(a.amount)
-      if (!d || !amount || isMatured(d)) return state
-      const bal = depositBalance(d)
-      if (amount >= bal) {
-        // Everything out early: balance + interest so far, no doubling.
-        const paid = closeNowAmount(d)
-        return {
-          ...state,
-          deposits: state.deposits.map((x) => (x.id === d.id ? { ...x, status: 'closed', paidOut: paid, closedAt: Date.now() } : x)),
-          ledger: [...state.ledger, entry({ memberId: d.memberId, kind: 'withdraw', amount: paid, depositId: d.id, note: 'סגירה מוקדמת' })],
-        }
-      }
+      const now = Date.now()
+      const idx = indexAt(state.market, now)
+      if (!d || !idx) return state
+      const value = depositValue(d, state.market, now)
+      const want = money(a.amount)
+      if (!want || value <= 0) return state
+      const closes = want >= value - 0.005
+      const amount = closes ? value : want
+      const units = closes ? unitsHeld(d, state.market, now) : amount / idx
       return {
         ...state,
-        deposits: state.deposits.map((x) => (x.id === d.id ? { ...x, withdrawals: [...x.withdrawals, { amount, at: Date.now() }] } : x)),
+        deposits: state.deposits.map((x) => (x.id === d.id
+          ? { ...x, withdrawals: [...x.withdrawals, { amount, at: now, units }], ...(closes ? { status: 'closed' as const, closedAt: now } : {}) }
+          : x)),
         ledger: [...state.ledger, entry({ memberId: d.memberId, kind: 'withdraw', amount, depositId: d.id })],
       }
     }
-    case 'depositClaim': {
-      const d = state.deposits.find((x) => x.id === a.depositId && x.status === 'open')
-      if (!d || !isMatured(d)) return state
-      const { total, doubled } = payoutAtEnd(d)
-      return {
-        ...state,
-        deposits: state.deposits.map((x) => (x.id === d.id ? { ...x, status: 'closed', paidOut: total, closedAt: Date.now() } : x)),
-        ledger: [...state.ledger, entry({ memberId: d.memberId, kind: 'matured', amount: total, depositId: d.id, note: doubled ? 'כולל הכפלה' : undefined })],
-      }
+    case 'setSavingsGoal': {
+      const name = String(a.name ?? '').trim().slice(0, 40)
+      const amount = money(a.amount)
+      const goals = { ...(state.savingsGoals ?? {}) }
+      if (name && amount) goals[a.memberId] = { name, amount }
+      else delete goals[a.memberId]
+      return { ...state, savingsGoals: goals }
     }
 
     // ---------- testing ----------

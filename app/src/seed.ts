@@ -22,9 +22,8 @@ const reward = (id: string, title: string, icon: string, cost: number, roles: Re
 export function defaultWallet(): WalletSettings {
   return {
     coinsPerShekel: 10,
-    annualRate: 0.1,
     depositCap: 500,
-    doubleAtEnd: true,
+    giftCap: 200,
     members: {
       gal: { base: 200, bonusCap: 100, termMonths: 6 },
       bar: { base: 200, bonusCap: 100, termMonths: 6 },

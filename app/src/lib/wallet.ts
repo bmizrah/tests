@@ -1,15 +1,18 @@
 /**
- * Pocket money and the savings deposit ("the bank of dad"). Rules: docs/DECISIONS.md, section W.
- *  - Simple annual interest, accrued per day on the money actually inside the deposit.
- *  - Held to the end with no withdrawal → the interest is doubled.
- *  - Partial withdrawal is allowed: that money stops earning, and the doubling is lost for the whole deposit.
- *  - Withdrawing everything early closes the deposit: you get the balance + interest earned so far (not doubled).
+ * Pocket money and the kids' savings ("the bank of dad"). Rules: docs/DECISIONS.md, section W.
+ *  - Savings follow the real S&P 500: a deposit buys index units at that day's close, its value goes up and down with the index.
+ *  - Money can come out any time, at the day's value (a drop becomes a real loss).
+ *  - 🎁 Dad's gift: on the gift date, dad adds as much as was deposited (up to his cap) – only for money that stayed in.
+ *    The gift is shown apart from the market, so it's clear what came from dad and what from the stock market.
  */
-import type { AppState, Deposit } from '../types'
+import type { AppState, Deposit, MarketData } from '../types'
+import { indexAt } from './market'
 
 const DAY = 864e5
 export const round2 = (n: number) => Math.round(n * 100) / 100
 export const shekel = (n: number) => `₪${round2(n).toLocaleString('he-IL', { maximumFractionDigits: 2 })}`
+/** "+3.4%" / "−3.4%", isolated left-to-right so the sign stays in front inside Hebrew text. */
+export const pct = (x: number) => `\u2066${x >= 0 ? '+' : '−'}${Math.abs(Math.round(x * 1000) / 10)}%\u2069`
 
 export const monthKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 const HE_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר']
@@ -24,60 +27,74 @@ export function addMonths(ms: number, months: number): number {
 }
 
 export const daysLeft = (d: Deposit, now = Date.now()) => Math.max(0, Math.ceil((d.end - now) / DAY))
-export const isMatured = (d: Deposit, now = Date.now()) => now >= d.end
+export const giftDue = (d: Deposit, now = Date.now()) => now >= d.end
 
-export const depositBalance = (d: Deposit) => round2(d.principal - d.withdrawals.reduce((s, w) => s + w.amount, 0))
+const unitsOut = (d: Deposit, before = Infinity) => d.withdrawals.reduce((s, w) => (w.at < before ? s + w.units : s), 0)
 
-/** Interest earned from the start until `until` (capped at the end date), before any doubling. */
-export function accruedInterest(d: Deposit, until = Date.now()): number {
-  const stop = Math.min(until, d.end)
-  let balance = d.principal
-  let prev = d.start
-  let shekelMs = 0
-  for (const w of [...d.withdrawals].sort((a, b) => a.at - b.at)) {
-    const t = Math.min(Math.max(w.at, d.start), stop)
-    shekelMs += balance * (t - prev)
-    balance -= w.amount
-    prev = t
+/** ₪ of dad's gift this deposit got (or will get on the gift date, as things stand now). */
+export const giftAmount = (d: Deposit) => round2(d.gift * Math.max(0, d.units - unitsOut(d, d.end)) / d.units)
+
+/** Index units the deposit holds at `now` – including the gift once it arrived (bought at the gift date's close). */
+export function unitsHeld(d: Deposit, m: MarketData | undefined, now = Date.now()): number {
+  let u = d.units - unitsOut(d)
+  if (giftDue(d, now)) {
+    const g = giftAmount(d)
+    const at = indexAt(m, d.end)
+    if (g > 0 && at) u += g / at
   }
-  shekelMs += balance * Math.max(0, stop - prev)
-  return round2((d.annualRate * shekelMs) / (365 * DAY))
+  return Math.max(0, u)
 }
 
-/** What the deposit pays into the wallet at the end date, as things stand now. */
-export function payoutAtEnd(d: Deposit): { total: number; interest: number; doubled: boolean } {
-  const base = accruedInterest(d, d.end)
-  const doubled = d.doubleAtEnd && d.withdrawals.length === 0
-  const interest = round2(doubled ? base * 2 : base)
-  return { total: round2(depositBalance(d) + interest), interest, doubled }
+/** ₪ value today. */
+export function depositValue(d: Deposit, m: MarketData | undefined, now = Date.now()): number {
+  const idx = indexAt(m, now) ?? d.startIndex
+  return round2(unitsHeld(d, m, now) * idx)
 }
 
-/** Closing early (withdrawing everything): balance + interest so far, no doubling. */
-export const closeNowAmount = (d: Deposit, now = Date.now()) => round2(depositBalance(d) + accruedInterest(d, now))
+export const withdrawn = (d: Deposit) => round2(d.withdrawals.reduce((s, w) => s + w.amount, 0))
 
 /**
- * "What happens if I withdraw X now?" – the lesson screen.
- * Compares everything the child ends up with (withdrawn now + paid at the end) against holding on.
+ * Where the money came from – the lesson: what I put in, what the stock market did, what dad added.
+ * value = principal − withdrawn + market + gift
  */
-export function whatIfWithdraw(d: Deposit, amount: number, now = Date.now()) {
-  const hold = payoutAtEnd(d)
-  const bal = depositBalance(d)
-  if (amount >= bal) {
-    const total = closeNowAmount(d, now)
-    return { closes: true, now: total, atEnd: 0, total, lost: round2(hold.total - total), keepsDoubling: false, hold }
+export function breakdown(ds: Deposit[], m: MarketData | undefined, now = Date.now()) {
+  let principal = 0, out = 0, value = 0, gift = 0, giftPending = 0
+  for (const d of ds) {
+    principal += d.principal
+    out += withdrawn(d)
+    value += depositValue(d, m, now)
+    if (giftDue(d, now)) gift += giftAmount(d)
+    else if (d.status === 'open') giftPending += giftAmount(d)
   }
-  const after = payoutAtEnd({ ...d, withdrawals: [...d.withdrawals, { amount, at: now }] })
-  const total = round2(amount + after.total)
-  return { closes: false, now: amount, atEnd: after.total, total, lost: round2(hold.total - total), keepsDoubling: after.doubled, hold }
+  const market = value + out - principal - gift
+  return {
+    principal: round2(principal), withdrawn: round2(out), value: round2(value), gift: round2(gift), giftPending: round2(giftPending),
+    market: round2(market),
+    /** Market gain/loss relative to the money that was in. */
+    marketPct: principal > 0 ? market / principal : 0,
+  }
 }
 
-/** A brand-new deposit's result if held to the end – shown before depositing. */
-export function previewDeposit(amount: number, months: number, annualRate: number, doubleAtEnd: boolean, now = Date.now()) {
-  const d: Deposit = {
-    id: 'preview', memberId: '', principal: amount, start: now, end: addMonths(now, months), annualRate, doubleAtEnd,
-    withdrawals: [], status: 'open',
-  }
-  return { ...payoutAtEnd(d), end: d.end }
+/**
+ * "What happens if I take X out now?" – shown before withdrawing.
+ * Before the gift date, the gift shrinks in proportion to the units sold.
+ */
+export function whatIfWithdraw(d: Deposit, amount: number, m: MarketData | undefined, now = Date.now()) {
+  const idx = indexAt(m, now) ?? d.startIndex
+  const value = depositValue(d, m, now)
+  const units = Math.min(unitsHeld(d, m, now), amount / idx)
+  const giftLost = giftDue(d, now) ? 0 : round2(giftAmount(d) - giftAmount({ ...d, withdrawals: [...d.withdrawals, { amount, at: now, units }] }))
+  // The part of this deposit's money (not counting the gift) that is up or down right now.
+  const ownUnits = d.units - unitsOut(d)
+  const ownCost = d.principal * ownUnits / d.units
+  const marketNow = ownUnits * idx - ownCost
+  return { value, units, giftLost, closes: amount >= value - 0.005, marketNow: round2(marketNow) }
+}
+
+/** Dad's gift for a new deposit of `amount`: as much as deposited, within what's left of his cap. */
+export function giftFor(s: AppState, memberId: string, amount: number, now = Date.now()) {
+  const pending = openDeposits(s, memberId).filter((d) => !giftDue(d, now)).reduce((sum, d) => sum + d.gift, 0)
+  return round2(Math.max(0, Math.min(amount, s.settings.wallet.giftCap - pending)))
 }
 
 // ---------- per-child totals ----------
@@ -88,8 +105,13 @@ export const walletBalance = (s: AppState, memberId: string) =>
 export const openDeposits = (s: AppState, memberId: string) =>
   s.deposits.filter((d) => d.memberId === memberId && d.status === 'open')
 
+/** Value of the child's savings today. */
 export const savingsTotal = (s: AppState, memberId: string) =>
-  round2(openDeposits(s, memberId).reduce((sum, d) => sum + depositBalance(d), 0))
+  round2(openDeposits(s, memberId).reduce((sum, d) => sum + depositValue(d, s.market), 0))
+
+/** ₪ the child put in and hasn't taken out (what the deposit cap counts). */
+export const savingsInvested = (s: AppState, memberId: string) =>
+  round2(openDeposits(s, memberId).reduce((sum, d) => sum + Math.max(0, d.principal - withdrawn(d)), 0))
 
 export const coinsConverted = (s: AppState, memberId: string) =>
   s.ledger.reduce((sum, e) => (e.memberId === memberId && e.kind === 'convert' ? sum + (e.coins ?? 0) : sum), 0)
