@@ -347,7 +347,18 @@ function MergeSheet({ group, who, onClose, onKeepAll }: { group: Task[]; who: (t
   )
 }
 
-const ICONS = ['🧹', '🍽️', '🗑️', '🧺', '🛏️', '🐶', '🌱', '🚗', '🛒', '📚', '🎒', '🧽', '🕯️', '⭐', '🍳', '🧸', '🚶', '🛍️']
+/** The last character the parent typed (an emoji can be several code points). */
+const lastGrapheme = (v: string) => [...new Intl.Segmenter().segment(v.trim())].pop()?.segment ?? ''
+
+const ICON_GROUPS: { name: string; icons: string[] }[] = [
+  { name: 'גוף והיגיינה', icons: ['🪥', '🚿', '🛁', '🧼', '💇', '💊', '😴', '🌅'] },
+  { name: 'חדר ובגדים', icons: ['🛏️', '🧸', '👕', '🧦', '👟', '🧺', '📦', '🪟'] },
+  { name: 'מטבח', icons: ['🍽️', '🍳', '🥪', '🥗', '🍎', '🥤', '🧃', '🫖'] },
+  { name: 'ניקיון', icons: ['🧹', '🧽', '🗑️', '♻️', '🪣', '🧴', '🫧', '🧻'] },
+  { name: 'חיות וגינה', icons: ['🐶', '🐱', '🐟', '🐦', '🌱', '🌻', '💧', '🍂'] },
+  { name: 'לימודים וחוגים', icons: ['📚', '✏️', '🎒', '📖', '🧮', '🎹', '🎸', '⚽', '🏀', '🏊', '🚲', '🏃'] },
+  { name: 'בית ומשפחה', icons: ['🛒', '🛍️', '🚗', '👶', '👵', '📞', '💌', '🕯️', '🙏', '🤝', '🚶', '⭐'] },
+]
 
 /** Create a task, or edit an existing one (`task`). */
 function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: () => void; kids: Member[]; createdBy: string }) {
@@ -391,11 +402,24 @@ function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: ()
         <input className={inputCls} value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="למשל: להאכיל את הכלב" />
       </Field>
       <Field group label="אייקון">
-        <div className="flex flex-wrap gap-1">
-          {ICONS.map((i) => (
-            <button key={i} onClick={() => set('icon', i)} className={`w-10 h-10 rounded-xl text-xl ${f.icon === i ? 'bg-indigo-100 ring-2 ring-indigo-400' : 'bg-slate-50'}`}>{i}</button>
+        <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-100 p-2 grid gap-2">
+          {ICON_GROUPS.map((g) => (
+            <div key={g.name}>
+              <div className="text-xs text-slate-400 mb-1">{g.name}</div>
+              <div className="flex flex-wrap gap-1">
+                {g.icons.map((i) => (
+                  <button key={i} onClick={() => set('icon', i)} className={`w-10 h-10 rounded-xl text-xl ${f.icon === i ? 'bg-indigo-100 ring-2 ring-indigo-400' : 'bg-slate-50'}`}>{i}</button>
+                ))}
+              </div>
+            </div>
           ))}
         </div>
+        <label className="flex items-center gap-2 mt-2 text-sm text-slate-600">
+          <span>או אייקון משלכם:</span>
+          <input className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center text-xl" value={f.icon} maxLength={8}
+            onChange={(e) => set('icon', lastGrapheme(e.target.value) || f.icon)} />
+          <span className="text-xs text-slate-400">(מקלדת אימוג'י)</span>
+        </label>
       </Field>
       {!homework && (
         <Field label="סוג">
@@ -443,8 +467,13 @@ function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: ()
           </div>
         </Field>
       )}
-      <Field label={`נקודות: ${f.points}`}>
-        <input type="range" min={5} max={100} step={5} value={f.points} onChange={(e) => set('points', Number(e.target.value))} className="w-full accent-indigo-600" />
+      <Field label="מטבעות">
+        <div className="flex items-center gap-3">
+          <input type="range" min={5} max={100} step={5} value={Math.min(100, f.points)} onChange={(e) => set('points', Number(e.target.value))} className="flex-1 accent-indigo-600" />
+          <input type="number" inputMode="numeric" min={1} max={500} value={f.points || ''}
+            onChange={(e) => set('points', Math.min(500, Math.max(0, Math.round(Number(e.target.value) || 0))))}
+            className="w-20 rounded-xl border border-slate-200 px-2 py-2 text-center font-semibold" aria-label="מספר מטבעות" />
+        </div>
       </Field>
       {!homework && relevant.length > 1 && (
         <div className="mb-4">
@@ -476,7 +505,7 @@ function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: ()
         <span>דורש אישור הורה</span>
       </label>
       <div className="flex gap-2">
-        <button className={`${btnPrimary} flex-1`} disabled={!f.title.trim() || (f.kind !== 'bounty' && f.assignees.length === 0)} onClick={save}>שמירה</button>
+        <button className={`${btnPrimary} flex-1`} disabled={!f.title.trim() || f.points < 1 || (f.kind !== 'bounty' && f.assignees.length === 0)} onClick={save}>שמירה</button>
         <button className={btnGhost} onClick={onClose}>ביטול</button>
       </div>
     </Sheet>
