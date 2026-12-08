@@ -3,7 +3,7 @@
  * the browser applies an action immediately (snappy UI), the server applies the
  * same action authoritatively, saves it, and broadcasts the result to every device.
  */
-import { addDays, coinsOf, dayKey, homeworkPoints, needsOk, periodKey, taskPoints } from '../lib/game'
+import { addDays, coinsOf, dayKey, homeworkPoints, needsOk, periodKey, rewardsFor, taskPoints, tasksFor } from '../lib/game'
 import { indexAt } from '../lib/market'
 import { PHOTO_ID } from '../lib/photoId'
 import { DATE, TIME } from '../lib/schedule'
@@ -179,7 +179,11 @@ export function reducer(state: AppState, a: Action): AppState {
   switch (a.type) {
     case 'complete': {
       const task = state.tasks.find((t) => t.id === a.taskId)
-      if (!task) return state
+      const member = state.members.find((m) => m.id === a.memberId)
+      if (!task || !member) return state
+      // Only a task this child actually has now (active, shown, today, theirs / their turn) – not from a phone showing an old list.
+      const mine = tasksFor(state, member)
+      if (![...mine.routine, ...mine.chores, ...mine.homework, ...mine.bounties].some((i) => i.task.id === task.id)) return state
       const pk = periodKey(task)
       const taken = state.completions.some(
         (c) => c.taskId === task.id && c.periodKey === pk && c.status !== 'rejected' &&
@@ -201,8 +205,17 @@ export function reducer(state: AppState, a: Action): AppState {
       }
       return { ...state, completions: [...state.completions, c] }
     }
-    case 'undo':
-      return { ...state, completions: state.completions.filter((c) => c.id !== a.completionId) }
+    case 'undo': {
+      // Taking back a tick: while it waits for approval, or the same day for a task without approval –
+      // never after a parent reviewed it, and not when the coins were already spent.
+      const c = state.completions.find((x) => x.id === a.completionId)
+      if (!c) return state
+      const ok = c.status === 'pending' || (c.status === 'approved' && !c.reviewedAt && dayKey(new Date(c.createdAt)) === dayKey())
+      if (!ok) return state
+      const next = { ...state, completions: state.completions.filter((x) => x.id !== c.id) }
+      if (c.status === 'approved' && [c.memberId, c.partnerId].some((id) => id && coinsOf(next, id) < 0)) return state
+      return next
+    }
     case 'mentor': {
       const c: Completion = {
         id: uid(),
@@ -273,8 +286,10 @@ export function reducer(state: AppState, a: Action): AppState {
       return { ...state, tasks: state.tasks.map((x) => (x.id === t.id ? { ...x, title, dueDate } : x)) }
     }
     case 'buy': {
-      const r = state.rewards.find((x) => x.id === a.rewardId)
-      if (!r) return state
+      const member = state.members.find((m) => m.id === a.memberId)
+      const r = member && rewardsFor(state, member).find((x) => x.id === a.rewardId)
+      // Enough coins, checked here too (a double tap or two phones at once could otherwise go below zero).
+      if (!member || !r || coinsOf(state, member.id) < r.cost) return state
       return {
         ...state,
         purchases: [
