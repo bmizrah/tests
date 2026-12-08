@@ -13,7 +13,7 @@ export const RIDE_SELF = 'self'
 
 export const BRING_PRESETS = ['🥪 אוכל', '💧 בקבוק מים', '👕 בגדי ספורט', '⚽ ציוד', '📖 ספר / מחברת', '💰 כסף', '📄 אישור הורים', '🩱 בגד ים']
 
-export const ACTIVITY_ICONS = ['⚽', '🏀', '🏊', '🤸', '🥋', '🎾', '🩰', '💃', '🎹', '🎸', '🥁', '🎨', '🇬🇧', '🧮', '📖', '🧪', '🏫', '🩺', '🦷', '🎂', '🎉', '🚌', '⛺', '🕍']
+export const ACTIVITY_ICONS = ['⚽', '🏀', '🏊', '🤸', '🥋', '🎾', '🩰', '💃', '🎹', '🎸', '🥁', '🎨', '🇬🇧', '🧮', '📖', '🧪', '🏫', '🩺', '🦷', '🎂', '🎉', '🚌', '⛺', '🕍', '🏋️', '🧘', '🚴', '💼', '🏖️', '✈️', '🧳', '👵']
 export const AGENDA_ICONS = ['💑', '🍷', '🍽️', '🎬', '🎭', '☕', '🏋️', '🚶', '💼', '🩺', '🎂', '✈️', '🛍️', '📞']
 
 export interface Occurrence {
@@ -25,7 +25,7 @@ export interface Occurrence {
 }
 
 export function occursOn(a: Activity, date: string): boolean {
-  if (a.date) return a.date === date
+  if (a.date) return date >= a.date && date <= (a.dateEnd ?? a.date)
   if (a.until && date > a.until) return false
   if (a.from && date < a.from) return false
   return a.days.includes(parseDay(date).getDay())
@@ -87,4 +87,10 @@ export function dayTitle(date: string, today = dayKey()): string {
 }
 
 /** "17:00–18:30", kept left-to-right inside Hebrew text (otherwise it shows as 18:30–17:00). */
-export const timeRange = (a: { time?: string; end?: string }) => (a.time ? (a.end ? `⁦${a.time}–${a.end}⁩` : a.time) : '')
+export const timeRange = (a: { time?: string; end?: string }) => (a.time ? (a.end ? `\u2066${a.time}–${a.end}\u2069` : a.time) : '')
+
+/** "כל היום", or the hours; a trip over several days also says until when. */
+export function whenLabel(a: { time?: string; end?: string; date?: string; dateEnd?: string }): string {
+  const range = a.date && a.dateEnd && a.dateEnd > a.date ? `\u2066${shortDate(a.date)}–${shortDate(a.dateEnd)}\u2069` : ''
+  return [timeRange(a) || 'כל היום', range].filter(Boolean).join(' · ')
+}

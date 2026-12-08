@@ -120,7 +120,8 @@ function cleanActivity(state: AppState, x: Partial<Activity> | undefined): Activ
   const memberIds = Array.isArray(x.memberIds) ? x.memberIds.filter((id) => state.members.some((m) => m.id === id)) : []
   const date = typeof x.date === 'string' && DATE.test(x.date) ? x.date : undefined
   const days = Array.isArray(x.days) ? [...new Set(x.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : []
-  if (!title || !TIME.test(time) || !memberIds.length || (!date && !days.length)) return null
+  if (!title || (time && !TIME.test(time)) || !memberIds.length || (!date && !days.length)) return null
+  const dateEnd = date && typeof x.dateEnd === 'string' && DATE.test(x.dateEnd) && x.dateEnd > date ? x.dateEnd : undefined
   const end = str(x.end, 5)
   const day = (v: unknown) => (typeof v === 'string' && DATE.test(v) ? v : undefined)
   return {
@@ -130,8 +131,9 @@ function cleanActivity(state: AppState, x: Partial<Activity> | undefined): Activ
     memberIds,
     days: date ? [] : days,
     date,
+    dateEnd,
     time,
-    end: TIME.test(end) && end > time ? end : undefined,
+    end: time && TIME.test(end) && end > time ? end : undefined,
     place: str(x.place, 60) || undefined,
     rideTo: x.noRide ? undefined : cleanRide(state, x.rideTo) || undefined,
     rideBack: x.noRide ? undefined : cleanRide(state, x.rideBack) || undefined,

@@ -208,7 +208,9 @@ export interface Activity {
   days: number[]
   /** One-time event: YYYY-MM-DD. */
   date?: string
-  /** HH:MM */
+  /** One-time event over several days (אמא באילת): last day. */
+  dateEnd?: string
+  /** HH:MM – empty for an all-day item. */
   time: string
   end?: string
   place?: string

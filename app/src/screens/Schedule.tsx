@@ -3,7 +3,7 @@ import { Avatar, Empty, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } 
 import { HE_DAY_LETTERS, addDays, dayKey, parseDay } from '../lib/game'
 import {
   ACTIVITY_ICONS, AGENDA_ICONS, BRING_PRESETS, RIDE_CARPOOL, RIDE_SELF, agendaOn, dayActivities, dayTitle,
-  missingRides, rideLabel, shortDate, timeRange, weekDays, type Occurrence,
+  missingRides, rideLabel, shortDate, weekDays, whenLabel, type Occurrence,
 } from '../lib/schedule'
 import { api, useStore } from '../store'
 import type { Activity, AgendaItem, Member } from '../types'
@@ -36,21 +36,24 @@ function useAgenda(enabled: boolean) {
 type Filter = 'all' | 'us' | string
 
 export function Schedule({ member, parent }: { member: Member; parent: boolean }) {
-  const { state, dispatch } = useStore()
+  const { state, dispatch, parentId } = useStore()
   const today = dayKey()
   const [day, setDay] = useState(today)
   const [filter, setFilter] = useState<Filter>('all')
   const [editing, setEditing] = useState<Partial<Activity> | null>(null)
   const [editingUs, setEditingUs] = useState<Partial<AgendaItem> | null>(null)
   const [open, setOpen] = useState<Occurrence | null>(null)
-  const agenda = useAgenda(parent)
+  const agenda = useAgenda(parent && !!parentId) // only once the parent PIN session is confirmed
   const kids = state.members.filter((m) => m.role !== 'parent')
   const byId = (id: string) => state.members.find((m) => m.id === id)
 
   const forMember = parent ? (filter === 'all' || filter === 'us' ? undefined : filter) : member.id
-  const occs = filter === 'us' ? [] : dayActivities(state, day, forMember)
+  const parentIds = state.members.filter((m) => m.role === 'parent').map((m) => m.id)
+  // A child sees their own things, and where mom and dad are.
+  const visible = (o: Occurrence) => parent || o.activity.memberIds.includes(member.id) || o.activity.memberIds.some((id) => parentIds.includes(id))
+  const occs = filter === 'us' ? [] : dayActivities(state, day, parent ? forMember : undefined).filter(visible)
   const ours = parent && (filter === 'all' || filter === 'us') ? agendaOn(agenda.items, day) : []
-  const count = (d: string) => dayActivities(state, d, forMember).filter((o) => !o.cancelled).length + (parent && (filter === 'all' || filter === 'us') ? agendaOn(agenda.items, d).length : 0)
+  const count = (d: string) => dayActivities(state, d, parent ? forMember : undefined).filter((o) => !o.cancelled && visible(o)).length + (parent && (filter === 'all' || filter === 'us') ? agendaOn(agenda.items, d).length : 0)
   const missing = parent ? missingRides(state, day) : []
   const weekly = (state.activities ?? []).filter((a) => !a.date && (!a.until || a.until >= today))
 
@@ -78,7 +81,7 @@ export function Schedule({ member, parent }: { member: Member; parent: boolean }
 
       {parent && (
         <div className="flex gap-1.5 overflow-x-auto pb-1 mb-3 -mx-1 px-1">
-          {[{ id: 'all', label: 'כולם' }, ...kids.map((k) => ({ id: k.id, label: k.name })), { id: 'us', label: '💑 שלנו' }].map((c) => (
+          {[{ id: 'all', label: 'כולם' }, ...kids.map((k) => ({ id: k.id, label: k.name })), ...state.members.filter((m) => m.role === 'parent').map((p) => ({ id: p.id, label: p.name })), { id: 'us', label: '💑 שלנו' }].map((c) => (
             <button key={c.id} onClick={() => setFilter(c.id)}
               className={`rounded-full px-3 py-1.5 text-sm whitespace-nowrap border ${filter === c.id ? (c.id === 'us' ? 'bg-rose-500 text-white border-rose-500' : 'bg-slate-800 text-white border-slate-800') : 'bg-white border-slate-200'}`}>
               {c.label}
@@ -106,7 +109,7 @@ export function Schedule({ member, parent }: { member: Member; parent: boolean }
                 <span className="text-2xl">{x.icon}</span>
                 <div className="flex-1 min-w-0">
                   <div className="font-semibold">{x.title}</div>
-                  <div className="text-sm text-rose-800/70">{timeRange(x) || 'כל היום'}{x.days.length ? ' · כל שבוע' : ''} · רק לשניכם 💑</div>
+                  <div className="text-sm text-rose-800/70">{whenLabel(x)}{x.days.length ? ' · כל שבוע' : ''} · רק לשניכם 💑</div>
                   {x.note && <div className="text-sm text-slate-600 mt-1">{x.note}</div>}
                 </div>
               </button>
@@ -118,7 +121,7 @@ export function Schedule({ member, parent }: { member: Member; parent: boolean }
       {parent && (
         <>
           <div className="grid grid-cols-2 gap-2 mb-6">
-            <button className={btnPrimary} onClick={() => setEditing({ date: day, days: [], memberIds: [], icon: '⚽', time: '17:00' })}>+ חוג / אירוע</button>
+            <button className={btnPrimary} onClick={() => setEditing({ date: day, days: [], memberIds: filter !== 'all' && filter !== 'us' ? [filter] : [], icon: filter === member.id || state.members.find((m) => m.id === filter)?.role === 'parent' ? '🏋️' : '⚽', time: '17:00' })}>+ חוג / אירוע</button>
             <button className="rounded-2xl bg-rose-500 text-white font-semibold py-3" onClick={() => setEditingUs({ date: day, days: [], icon: '💑' })}>+ 💑 רק לנו</button>
           </div>
           {weekly.length > 0 && (
@@ -174,9 +177,9 @@ function ActivityCard({ occ, me, onOpen }: { occ: Occurrence; me?: string; onOpe
       <div className="flex-1 min-w-0">
         <div className={`font-semibold ${occ.cancelled ? 'line-through' : ''}`}>{a.title}</div>
         <div className="text-sm text-slate-500">
-          {timeRange(a)}{a.place ? ` · 📍 ${a.place}` : ''}{occ.cancelled ? ' · בוטל ביום הזה' : ''}
+          {whenLabel(a)}{a.place ? ` · 📍 ${a.place}` : ''}{occ.cancelled ? ' · בוטל ביום הזה' : ''}
         </div>
-        {!me && (
+        {(!me || !a.memberIds.includes(me)) && (
           <div className="flex items-center gap-1 mt-1.5">
             {people.map((m) => <Avatar key={m.id} member={m} size="sm" />)}
             <span className="text-sm text-slate-600 mr-1">{people.map((m) => m.name).join(', ')}</span>
@@ -301,9 +304,12 @@ function ActivityForm({ initial, onClose }: { initial: Partial<Activity>; onClos
   const bring = f.bring ?? []
   const toggleBring = (b: string) => set('bring', bring.includes(b) ? bring.filter((x) => x !== b) : [...bring, b])
   const fallbackDate = f.date ?? dayKey()
-  const ok = !!f.title?.trim() && !!f.time && !!f.memberIds?.length && (weekly ? !!f.days?.length : !!f.date)
+  const [allDay, setAllDay] = useState(!!initial.id && !initial.time)
+  const ok = !!f.title?.trim() && (allDay || !!f.time) && !!f.memberIds?.length && (weekly ? !!f.days?.length : !!f.date)
+  // Only the parents going (a swim, a trip) – no ride question.
+  const onlyParents = !!f.memberIds?.length && f.memberIds.every((id) => state.members.find((m) => m.id === id)?.role === 'parent')
   const save = () => {
-    dispatch({ type: 'saveActivity', activity: { ...f, date: weekly ? undefined : f.date, days: weekly ? f.days ?? [] : [] } })
+    dispatch({ type: 'saveActivity', activity: { ...f, time: allDay ? '' : f.time, noRide: onlyParents ? true : f.noRide, date: weekly ? undefined : f.date, dateEnd: weekly ? undefined : f.dateEnd, days: weekly ? f.days ?? [] : [] } })
     onClose()
   }
   const ride = (leg: 'rideTo' | 'rideBack') => (
@@ -315,10 +321,10 @@ function ActivityForm({ initial, onClose }: { initial: Partial<Activity>; onClos
   return (
     <Sheet open onClose={onClose} title={initial.id ? 'עריכה' : 'חוג / שיעור / אירוע'}>
       <Field label="מה?">
-        <input className={inputCls} value={f.title ?? ''} onChange={(e) => set('title', e.target.value)} placeholder="למשל: כדורגל, שיעור פרטי באנגלית" />
+        <input className={inputCls} value={f.title ?? ''} onChange={(e) => set('title', e.target.value)} placeholder="למשל: כדורגל, אנגלית, הלכתי לשחות, אמא באילת" />
       </Field>
       <Field group label="אייקון"><IconRow icons={ACTIVITY_ICONS} value={f.icon} onChange={(i) => set('icon', i)} /></Field>
-      <Field group label="מי?">
+      <Field group label="מי? (אפשר גם אתם)">
         <div className="flex flex-wrap gap-2">
           {state.members.map((m) => (
             <button key={m.id} type="button" onClick={() => toggle(m.id)}
@@ -333,14 +339,26 @@ function ActivityForm({ initial, onClose }: { initial: Partial<Activity>; onClos
           onWeekly={(w) => { setWeekly(w); if (!w && !f.date) set('date', fallbackDate); if (w && !f.days?.length && f.date) set('days', [parseDay(f.date).getDay()]) }}
           onDate={(d) => set('date', d)} onDays={(d) => set('days', d)} />
       </Field>
-      <div className="grid grid-cols-2 gap-2 mb-4">
-        <label className="grid gap-1"><span className="text-sm font-medium">משעה</span><input type="time" className={inputCls} value={f.time ?? ''} onChange={(e) => set('time', e.target.value)} /></label>
-        <label className="grid gap-1"><span className="text-sm font-medium">עד (לא חובה)</span><input type="time" className={inputCls} value={f.end ?? ''} onChange={(e) => set('end', e.target.value || undefined)} /></label>
-      </div>
+      {!weekly && (
+        <label className="grid gap-1 mb-3">
+          <span className="text-sm font-medium">עד תאריך (לכמה ימים – למשל נסיעה. לא חובה)</span>
+          <input type="date" className={inputCls} min={f.date} value={f.dateEnd ?? ''} onChange={(e) => set('dateEnd', e.target.value || undefined)} />
+        </label>
+      )}
+      <label className="flex items-center gap-2 mb-2 text-sm">
+        <input type="checkbox" checked={allDay} onChange={(e) => { setAllDay(e.target.checked); set('time', e.target.checked ? '' : '17:00'); if (e.target.checked) set('end', undefined) }} className="w-5 h-5 accent-indigo-600" />
+        כל היום (בלי שעה)
+      </label>
+      {!allDay && (
+        <div className="grid grid-cols-2 gap-2 mb-4">
+          <label className="grid gap-1"><span className="text-sm font-medium">משעה</span><input type="time" className={inputCls} value={f.time ?? ''} onChange={(e) => set('time', e.target.value)} /></label>
+          <label className="grid gap-1"><span className="text-sm font-medium">עד (לא חובה)</span><input type="time" className={inputCls} value={f.end ?? ''} onChange={(e) => set('end', e.target.value || undefined)} /></label>
+        </div>
+      )}
       <Field label="איפה? (לא חובה)">
         <input className={inputCls} value={f.place ?? ''} onChange={(e) => set('place', e.target.value)} placeholder="למשל: מגרש בית הספר" />
       </Field>
-      <Field group label="🚗 הסעה">
+      {!onlyParents && <Field group label="🚗 הסעה">
         <label className="flex items-center gap-2 mb-2 text-sm">
           <input type="checkbox" checked={!!f.noRide} onChange={(e) => set('noRide', e.target.checked || undefined)} className="w-5 h-5 accent-indigo-600" />
           לא צריך הסעה (בבית הספר, בזום…)
@@ -351,8 +369,8 @@ function ActivityForm({ initial, onClose }: { initial: Partial<Activity>; onClos
             <label className="grid gap-1"><span className="text-xs text-slate-500">חזור</span>{ride('rideBack')}</label>
           </div>
         )}
-      </Field>
-      <Field group label="🎒 מה לקחת?">
+      </Field>}
+      {!onlyParents && <Field group label="🎒 מה לקחת?">
         <div className="flex flex-wrap gap-1.5">
           {[...BRING_PRESETS, ...bring.filter((b) => !BRING_PRESETS.includes(b))].map((b) => (
             <button key={b} type="button" onClick={() => toggleBring(b)}
@@ -363,7 +381,7 @@ function ActivityForm({ initial, onClose }: { initial: Partial<Activity>; onClos
           <input className={inputCls} value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="משהו אחר… (למשל: נעלי כדורגל)" maxLength={30} />
           <button type="button" className={btnGhost} disabled={!custom.trim()} onClick={() => { toggleBring(custom.trim()); setCustom('') }}>הוספה</button>
         </div>
-      </Field>
+      </Field>}
       <Field label="הערה (לא חובה)">
         <input className={inputCls} value={f.note ?? ''} onChange={(e) => set('note', e.target.value)} placeholder="למשל: לשלם למאמן בסוף החודש" maxLength={120} />
       </Field>
@@ -439,14 +457,14 @@ export function TodayActivities({ member, onOpen }: { member: Member; onOpen: ()
   const today = dayKey()
   const evening = new Date().getHours() >= 17
   const now = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`
-  const todays = dayActivities(state, today, member.id).filter((o) => !o.cancelled && (o.activity.end ?? o.activity.time) >= now)
+  const todays = dayActivities(state, today, member.id).filter((o) => !o.cancelled && (!o.activity.time || (o.activity.end ?? o.activity.time) >= now))
   const tomorrow = evening ? dayActivities(state, addDays(today, 1), member.id).filter((o) => !o.cancelled) : []
   if (!todays.length && !tomorrow.length) return null
   const line = (o: Occurrence) => {
     const to = rideLabel(state, o.rideTo)
     return (
       <div key={o.activity.id + o.date} className="py-1.5">
-        <div className="font-semibold">{o.activity.icon} {o.activity.title} · {timeRange(o.activity)}</div>
+        <div className="font-semibold">{o.activity.icon} {o.activity.title} · {whenLabel(o.activity)}</div>
         <div className="text-sm opacity-80">
           {o.activity.bring?.length ? `🎒 לקחת: ${o.activity.bring.join(', ')}` : ''}
           {o.activity.bring?.length && to && !o.activity.noRide ? ' · ' : ''}
