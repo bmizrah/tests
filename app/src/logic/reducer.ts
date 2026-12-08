@@ -29,6 +29,8 @@ export type Action =
   | { type: 'addTask'; task: Omit<Task, 'id' | 'active' | 'createdAt'> }
   | { type: 'archiveTask'; taskId: string }
   | { type: 'addTest'; memberId: string; subject: string; date: string }
+  /** A child fixes homework they added: what to do / until when, or deletes it (with all prep sessions of the same test). */
+  | { type: 'editHomework'; taskId: string; memberId: string; title?: string; dueDate?: string; remove?: 'one' | 'test' }
   | { type: 'buy'; rewardId: string; memberId: string }
   | { type: 'grant'; purchaseId: string }
   | { type: 'cancelPurchase'; purchaseId: string }
@@ -94,7 +96,7 @@ export const PARENT_ONLY: ReadonlySet<Action['type']> = new Set([
 
 /** Every action type – the server rejects anything else. */
 export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>([
-  'complete', 'undo', 'mentor', 'review', 'addTask', 'archiveTask', 'addTest', 'buy', 'grant', 'cancelPurchase',
+  'complete', 'undo', 'mentor', 'review', 'addTask', 'archiveTask', 'addTest', 'editHomework', 'buy', 'grant', 'cancelPurchase',
   'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout', 'shopApprove', 'basketToggle',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
   'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra', 'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver', 'announce', 'removeAnnouncement', 'sendKudos', 'kudosSeen', 'setProfile', 'setMember', 'saveDate', 'removeDate', 'goalReached',
@@ -250,6 +252,25 @@ export function reducer(state: AppState, a: Action): AppState {
         createdAt: clockNow(),
       }))
       return { ...state, tasks: [...state.tasks, ...tasks] }
+    }
+    case 'editHomework': {
+      const t = state.tasks.find((x) => x.id === a.taskId)
+      // Only homework the child added for themselves, and not after a parent approved it.
+      if (!t || !t.active || t.kind !== 'homework' || t.createdBy !== a.memberId || t.assignees.length !== 1 || t.assignees[0] !== a.memberId) return state
+      const doneIds = new Set(state.completions.filter((c) => c.status !== 'rejected').map((c) => c.taskId))
+      if (a.remove) {
+        // Deleting doesn't take back points already earned – so a finished one can't be deleted (no add / finish / delete loop).
+        const prep = /^הכנה למבחן ב(.+) \(\d+\/\d+\)$/
+        const subject = t.title.match(prep)?.[1]
+        const ids = new Set(a.remove === 'test' && subject
+          ? state.tasks.filter((x) => x.active && x.createdBy === a.memberId && x.createdAt === t.createdAt && x.title.match(prep)?.[1] === subject).map((x) => x.id)
+          : [t.id])
+        return { ...state, tasks: state.tasks.map((x) => (ids.has(x.id) && !doneIds.has(x.id) ? { ...x, active: false } : x)) }
+      }
+      const title = String(a.title ?? t.title).trim().slice(0, 120)
+      const dueDate = a.dueDate && DATE.test(a.dueDate) ? a.dueDate : t.dueDate
+      if (!title) return state
+      return { ...state, tasks: state.tasks.map((x) => (x.id === t.id ? { ...x, title, dueDate } : x)) }
     }
     case 'buy': {
       const r = state.rewards.find((x) => x.id === a.rewardId)

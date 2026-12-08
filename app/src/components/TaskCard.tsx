@@ -10,8 +10,10 @@ function dueLabel(due: string) {
   return { text: `ל${hebrewDay(due)} (עוד ${d} ימים)`, cls: 'text-slate-500' }
 }
 
-export function TaskCard({ item, skin, onDo, onUndo, currency, memberId }: {
+export function TaskCard({ item, skin, onDo, onUndo, onEdit, currency, memberId }: {
   item: TodayItem
+  /** ✏️ the child fixes / deletes homework they added themselves */
+  onEdit?: () => void
   memberId: string
   skin: Skin
   onDo: () => void
@@ -41,6 +43,9 @@ export function TaskCard({ item, skin, onDo, onUndo, currency, memberId }: {
           {task.dueDate && !approved && <span className={dueLabel(task.dueDate).cls}>· {dueLabel(task.dueDate).text}</span>}
         </div>
       </div>
+      {onEdit && !approved && (
+        <button onClick={onEdit} className={`${kid ? 'w-11 h-11 text-xl' : 'w-9 h-9'} rounded-full bg-slate-50 shrink-0`} aria-label="לתקן" title="לתקן או למחוק">✏️</button>
+      )}
       {done ? (
         <button
           onClick={canUndo ? onUndo : undefined}

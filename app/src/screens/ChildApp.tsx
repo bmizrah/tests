@@ -3,7 +3,7 @@ import { TaskCard, type Skin } from '../components/TaskCard'
 import { Avatar, Bar, BottomNav, Empty, Field, Section, Sheet, Toast, btnGhost, btnPrimary, inputCls, pal } from '../components/ui'
 import { children, coinsOf, dayKey, homeworkPoints, taskPoints, levelInfo, levelTitle, pendingOf, rewardsFor, streakOf, tasksFor, weekCompare, xpOf, type TodayItem } from '../lib/game'
 import { MENTOR_POINTS, useStore } from '../store'
-import type { Member } from '../types'
+import type { Member, Task } from '../types'
 import { Announcements, Family, KudosInbox } from './Family'
 import { Shopping } from './Shopping'
 import { KidMoney } from './Wallet'
@@ -68,9 +68,11 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
       flash(after > lvl.level ? `🎉 עלית לרמה ${after}!` : `+${pts} ${cur} 💪`)
     }
   }
+  const [fixing, setFixing] = useState<Task | null>(null)
   const card = (item: TodayItem) => (
     <TaskCard key={item.task.id} item={item} skin={skin} currency={cur} memberId={member.id} onDo={() => doTask(item)}
-      onUndo={() => item.done && dispatch({ type: 'undo', completionId: item.done.id })} />
+      onUndo={() => item.done && dispatch({ type: 'undo', completionId: item.done.id })}
+      onEdit={item.task.kind === 'homework' && item.task.createdBy === member.id ? () => setFixing(item.task) : undefined} />
   )
 
   const homeworkOpen = lists.homework.filter((i) => !i.done).length
@@ -78,6 +80,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
   return (
     <div className={`min-h-screen pb-24 ${teen ? 'bg-slate-100' : 'bg-amber-50/40'}`}>
       <Toast text={sending ? '📸 שולח את התמונה…' : toast} />
+      {fixing && <FixHomework key={fixing.id} task={fixing} member={member} done={!!lists.homework.find((i) => i.task.id === fixing.id)?.done} onClose={() => setFixing(null)} />}
       <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onPhoto(e.target.files?.[0])} />
       {/* Header */}
       <header className={`text-white px-4 pt-6 pb-5 ${teen ? 'bg-slate-900' : `bg-gradient-to-br ${pal(member).grad} rounded-b-[2rem] shadow-md`}`}>
@@ -345,5 +348,40 @@ function ParentNotes({ member, currency }: { member: Member; currency: string })
         </div>
       ))}
     </div>
+  )
+}
+
+/** ✏️ A child fixes homework they added: what to do, until when – or deletes it. */
+function FixHomework({ task, member, done, onClose }: { task: Task; member: Member; done: boolean; onClose: () => void }) {
+  const { dispatch } = useStore()
+  const prep = /^הכנה למבחן ב(.+) \(\d+\/\d+\)$/
+  const subject = task.title.match(prep)?.[1]
+  const [title, setTitle] = useState(task.title)
+  const [date, setDate] = useState(task.dueDate ?? dayKey())
+  const [askDelete, setAskDelete] = useState(false)
+  const save = () => { dispatch({ type: 'editHomework', taskId: task.id, memberId: member.id, title, dueDate: date }); onClose() }
+  const remove = (what: 'one' | 'test') => { dispatch({ type: 'editHomework', taskId: task.id, memberId: member.id, remove: what }); onClose() }
+  return (
+    <Sheet open onClose={onClose} title="✏️ לתקן">
+      <Field label={subject ? 'מה עושים במפגש הזה?' : 'מה צריך לעשות?'}>
+        <input className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} />
+      </Field>
+      <Field label="עד מתי?">
+        <input type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} />
+      </Field>
+      <button className={`${btnPrimary} w-full mb-3`} disabled={!title.trim()} onClick={save}>שמירה</button>
+      {done ? (
+        <p className="text-xs text-slate-400 text-center">כבר סימנת שסיימת – אפשר לתקן את הכתוב, אבל לא למחוק.</p>
+      ) : !askDelete ? (
+        <button className="w-full text-sm text-rose-600 py-2" onClick={() => setAskDelete(true)}>🗑️ למחוק</button>
+      ) : (
+        <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3 grid gap-2">
+          <div className="text-sm text-rose-900 font-semibold">למחוק?</div>
+          <button className="rounded-xl bg-rose-600 text-white font-semibold py-2" onClick={() => remove('one')}>{subject ? 'רק את המפגש הזה' : 'כן, למחוק'}</button>
+          {subject && <button className="rounded-xl bg-white border border-rose-300 text-rose-700 font-semibold py-2" onClick={() => remove('test')}>את כל ההכנות למבחן ב{subject}</button>}
+          <button className="text-sm text-slate-500 py-1" onClick={() => setAskDelete(false)}>ביטול</button>
+        </div>
+      )}
+    </Sheet>
   )
 }
