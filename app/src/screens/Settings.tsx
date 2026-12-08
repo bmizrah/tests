@@ -3,6 +3,7 @@ import { Avatar, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '.
 import { children } from '../lib/game'
 import { api, useStore } from '../store'
 import { Testing } from './Testing'
+import { PushSettings } from '../components/PushSettings'
 import type { WalletSettings } from '../types'
 
 const num = (v: string) => Math.max(0, Number(v) || 0)
@@ -10,7 +11,8 @@ const small = 'w-20 rounded-lg border border-slate-200 px-2 py-1.5 text-center'
 
 /** Parents' settings: everything that used to need a code change. */
 export function Settings({ onClose }: { onClose: () => void }) {
-  const { state, dispatch } = useStore()
+  const { state, dispatch, parentId } = useStore()
+  const me = state.members.find((m) => m.id === parentId)
   const kids = children(state)
   const [currency, setCurrency] = useState(state.settings.currencyName)
   const [w, setW] = useState<WalletSettings>(state.settings.wallet)
@@ -24,6 +26,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet open onClose={onClose} title="⚙️ הגדרות">
+      {me && <PushSettings member={me} />}
       <ChangePin />
       <p className="text-xs text-slate-500 bg-slate-100 rounded-xl px-3 py-2 mb-4">🎁 הפרסים עברו ללשונית <b>משימות</b> ← <b>פרסים</b>.</p>
       <Section title="שם המטבע">

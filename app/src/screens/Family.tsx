@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { PushSettings } from '../components/PushSettings'
 import { Avatar, Bar, Empty, Field, Section, Sheet, btnGhost, btnPrimary, inputCls, pal, palette } from '../components/ui'
 import { IconPicker } from '../components/IconPicker'
 import { children, coinsOf, goalProgress, levelInfo, levelTitle, streakOf, weekCompare, xpOf } from '../lib/game'
@@ -31,6 +32,7 @@ export function Family({ member, parent }: { member: Member; parent: boolean }) 
 
   return (
     <div>
+      {!parent && <PushSettings member={member} />}
       <Announcements parent={parent} onAdd={() => setAnnounceOpen(true)} />
 
       {/* 🎯 the family goal */}

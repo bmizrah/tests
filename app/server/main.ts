@@ -25,6 +25,7 @@ import {
   type Session,
 } from './auth'
 import { DATA_DIR, kvGet, kvSet } from './db'
+import { PUSH_KINDS, afterAction, findSub, publicKey, sendTest, startPushTimers, subscribe, unsubscribe, type PushKind } from './push'
 import { backupWhere, listBackups, makeBackup, readBackup, scheduleBackups } from './backup'
 import { PHOTO_ID } from '../src/lib/photoId'
 import { catalogStatus, dealsFor, scheduleCatalogSync, searchProducts, syncCatalog, toDeal } from './shufersal'
@@ -375,6 +376,26 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
       }
       return send(res, 400, { error: 'פעולה לא תקינה' })
     }
+    case 'GET /api/push':
+      return send(res, 200, { key: publicKey(), kinds: PUSH_KINDS })
+    case 'POST /api/push': {
+      // 🔔 this phone: turn on (who uses it + which kinds), change, test, or turn off
+      const body = await readJson(req)
+      const { action, memberId, off } = body
+      const sub = (body.sub ?? {}) as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }
+      const endpoint = typeof sub.endpoint === 'string' && sub.endpoint.startsWith('https://') && sub.endpoint.length < 1000 ? sub.endpoint : null
+      if (!endpoint) return send(res, 400, { error: 'מנוי לא תקין' })
+      if (action === 'off') { unsubscribe(endpoint); return send(res, 200, { ok: true }) }
+      if (action === 'test') return send(res, 200, { ok: await sendTest(endpoint).catch((e) => { console.error('[push] test', e); return false }) })
+      if (action === 'get') { const s = findSub(endpoint); return send(res, 200, s ? { memberId: s.memberId, off: s.off } : {}) }
+      const m = state.members.find((x) => x.id === memberId)
+      if (!m || typeof sub.keys?.p256dh !== 'string' || typeof sub.keys?.auth !== 'string') return send(res, 400, { error: 'מנוי לא תקין' })
+      // A parent's phone gets the parents' notifications only when that parent is signed in on it.
+      if (m.role === 'parent' && session.parentId !== m.id) return send(res, 403, { error: 'צריך להיכנס כהורה' })
+      const allowed = PUSH_KINDS[m.role === 'parent' ? 'parent' : 'child']
+      subscribe({ endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, memberId: m.id, off: (Array.isArray(off) ? off : []).filter((k): k is PushKind => allowed.includes(k as PushKind)) })
+      return send(res, 200, { ok: true })
+    }
     case 'GET /api/agenda':
       if (!session.parentId) return send(res, 403, { error: 'רק הורה' })
       return send(res, 200, { items: agenda() })
@@ -429,8 +450,12 @@ function handleAction(res: ServerResponse, session: Session, action: Action) {
   if (action.type === 'shopCheckout') action.memberId = session.parentId!
   if (['payAllowance', 'payout', 'nudge', 'adjust', 'resolveMoneyRequest', 'giveExtra', 'announce'].includes(action.type)) (action as { by: string }).by = session.parentId!
   try {
+    const prev = state
     const next = reducer(state, action)
-    if (next !== state) commit(next)
+    if (next !== state) {
+      commit(next)
+      try { afterAction(prev, next) } catch (e) { console.error('[push]', e) }
+    }
     return send(res, 200, { rev })
   } catch (e) {
     console.error('[action] rejected', action.type, e)
@@ -470,6 +495,7 @@ function start() {
     scheduleCatalogSync()
     void syncMarket()
     scheduleBackups()
+    startPushTimers(() => state)
     cleanPhotos()
     setInterval(cleanPhotos, 6 * 3600_000).unref()
     autoAllowance()

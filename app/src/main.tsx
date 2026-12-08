@@ -22,3 +22,6 @@ async function checkVersion() {
 }
 document.addEventListener('visibilitychange', () => void checkVersion())
 setInterval(() => void checkVersion(), 5 * 60_000)
+
+// 🔔 The service worker only shows notifications (no offline cache) – see public/sw.js.
+if ('serviceWorker' in navigator && window.isSecureContext) void navigator.serviceWorker.register('/sw.js').catch(() => {})
