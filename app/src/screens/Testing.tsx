@@ -36,12 +36,13 @@ export function Testing() {
           </div>
           <p className="text-xs text-amber-800">הקפיצה בזמן משפיעה על החסכונות בלבד – כדי לראות פיקדון מבשיל ואת ההכפלה.</p>
           <button className={btnPrimary} disabled={busy}
-            onClick={() => confirm('לסיים ולחזור בדיוק למצב שלפני הניסיון? כל מה שקרה בניסיון יימחק.') && call({ action: 'end', restore: true })}>
-            ↩️ לסיים ולחזור למצב שלפני
+            onClick={() => confirm('לסיים את מצב הניסיון ולהשאיר את כל מה שקרה בו? (זה מה שרוצים כשמשתמשים באפליקציה באמת)') && call({ action: 'end', restore: false })}>
+            ✓ לסיים ולהשאיר את מה שקרה
           </button>
-          <button className="text-sm text-slate-500 underline" disabled={busy}
-            onClick={() => confirm('לסיים את מצב הניסיון ולהשאיר את כל מה שקרה בו כאמיתי?') && call({ action: 'end', restore: false })}>
-            לסיים ולהשאיר את מה שקרה
+          <button className="text-sm text-rose-600 underline" disabled={busy}
+            onClick={() => confirm(`⚠️ לחזור למצב של ${new Date(sandbox.startedAt).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}?\n\nכל מה שקרה מאז – משימות, כסף, קניות, לוח השבוע – יימחק ולא יחזור.`)
+              && confirm('בטוח? אין דרך לבטל את זה.') && call({ action: 'end', restore: true })}>
+            ↩️ למחוק את מה שקרה ולחזור למצב שלפני
           </button>
         </div>
       ) : (

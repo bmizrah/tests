@@ -8,6 +8,47 @@ export interface Member {
   /** Tailwind color family used for this member (e.g. "sky"). */
   color: string
   birthYear: number
+  /** YYYY-MM-DD (or MM-DD) – for the 🎂 countdown. */
+  birthday?: string
+}
+
+/** 📣 A parent's message to everyone, shown at the top of every home screen until it expires. */
+export interface Announcement {
+  id: string
+  text: string
+  icon: string
+  by: string
+  at: number
+  until: number
+}
+
+/** ❤️ "Well done / thank you" from one family member to another. */
+export interface Kudos {
+  id: string
+  from: string
+  to: string
+  text: string
+  at: number
+  seen?: boolean
+}
+
+/** A date the family wants to count down to (anniversary, trip, holiday). */
+export interface FamilyDate {
+  id: string
+  title: string
+  icon: string
+  /** YYYY-MM-DD */
+  date: string
+  /** Every year on the same day. */
+  yearly: boolean
+}
+
+/** 🏆 A family goal that was reached. */
+export interface GoalDone {
+  title: string
+  icon: string
+  target: number
+  reachedAt: number
 }
 
 /**
@@ -380,6 +421,10 @@ export interface AppState {
   nudges?: Nudge[]
   moneyRequests?: MoneyRequest[]
   activities?: Activity[]
+  announcements?: Announcement[]
+  kudos?: Kudos[]
+  dates?: FamilyDate[]
+  goalsDone?: GoalDone[]
   drivers?: Driver[]
   extras?: ExtraMoney[]
   /** Kept up to date by the server (FRED). */

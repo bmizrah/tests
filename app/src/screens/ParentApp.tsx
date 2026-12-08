@@ -3,11 +3,10 @@ import { Avatar, BottomNav, Empty, Field, Section, Sheet, btnGhost, btnPrimary, 
 import { HE_DAY_LETTERS, children, daysLabel, overdueHomework, rotationOwner, weekPotential, weekStart } from '../lib/game'
 import { useStore } from '../store'
 import type { Member, Task, TaskKind } from '../types'
-import { Family } from './Family'
+import { Announcements, Family, KudosInbox } from './Family'
 import { agePack } from '../agePack'
 import { Settings } from './Settings'
 import { Shopping } from './Shopping'
-import { Testing } from './Testing'
 import { ParentWallets } from './Wallet'
 import { Approvals } from './Approvals'
 import { IconPicker } from '../components/IconPicker'
@@ -45,12 +44,12 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
       </header>
       {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
       <main className="max-w-xl mx-auto px-4 pt-5">
-        {tab === 'approve' && <Approvals />}
+        {tab === 'approve' && (<><Announcements /><KudosInbox member={member} /><Approvals /></>)}
         {tab === 'tasks' && <Tasks member={member} />}
         {tab === 'week' && <Schedule member={member} parent />}
         {tab === 'wallets' && <ParentWallets />}
         {tab === 'groceries' && <Shopping member={member} isParent />}
-        {tab === 'family' && (<><Family /><GoalEditor /><Testing /></>)}
+        {tab === 'family' && (<><Family member={member} parent /><GoalEditor /></>)}
       </main>
       <BottomNav active={tab} onChange={setTab} tabs={[
         { id: 'approve', label: 'אישורים', icon: '✔️', badge: pendingCount },

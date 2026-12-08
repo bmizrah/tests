@@ -58,6 +58,16 @@ export type Action =
   | { type: 'resolveMoneyRequest'; id: string; pay: boolean; by: string }
   | { type: 'giveExtra'; memberId: string; amount: number; note: string; by: string }
   | { type: 'removeExtra'; id: string }
+  // family tab
+  | { type: 'announce'; text: string; icon: string; days: number; by: string }
+  | { type: 'removeAnnouncement'; id: string }
+  | { type: 'sendKudos'; from: string; to: string; text: string }
+  | { type: 'kudosSeen'; id: string }
+  | { type: 'setProfile'; memberId: string; emoji?: string; color?: string }
+  | { type: 'setMember'; memberId: string; name?: string; birthday?: string }
+  | { type: 'saveDate'; title: string; icon: string; date: string; yearly: boolean }
+  | { type: 'removeDate'; id: string }
+  | { type: 'goalReached' }
   // family board (📅)
   | { type: 'saveActivity'; activity: Partial<Activity> }
   | { type: 'removeActivity'; id: string }
@@ -78,6 +88,7 @@ export const PARENT_ONLY: ReadonlySet<Action['type']> = new Set([
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings', 'payAllowance', 'payout',
   'resetActivity', 'timeTravel', 'nudge', 'adjust', 'resolveMoneyRequest', 'giveExtra', 'removeExtra',
   'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver',
+  'announce', 'removeAnnouncement', 'setMember', 'saveDate', 'removeDate', 'goalReached',
 ])
 
 /** Every action type – the server rejects anything else. */
@@ -85,7 +96,7 @@ export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>
   'complete', 'undo', 'mentor', 'review', 'addTask', 'archiveTask', 'addTest', 'buy', 'grant', 'cancelPurchase',
   'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout', 'shopApprove', 'basketToggle',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
-  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra', 'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver',
+  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra', 'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver', 'announce', 'removeAnnouncement', 'sendKudos', 'kudosSeen', 'setProfile', 'setMember', 'saveDate', 'removeDate', 'goalReached',
   'resetActivity', 'timeTravel',
 ])
 
@@ -441,6 +452,57 @@ export function reducer(state: AppState, a: Action): AppState {
           rides[a.date] = { ...rides[a.date], [a.leg]: who }
           return { ...x, rides }
         }),
+      }
+    }
+    case 'announce': {
+      const text = String(a.text ?? '').trim().slice(0, 140)
+      if (!text) return state
+      const days = Math.min(30, Math.max(1, Math.round(Number(a.days) || 3)))
+      const x = { id: uid(), text, icon: String(a.icon ?? '').slice(0, 8) || '📣', by: a.by, at: Date.now(), until: Date.now() + days * 864e5 }
+      return { ...state, announcements: [...(state.announcements ?? []).filter((n) => n.until > Date.now() - 7 * 864e5), x].slice(-30) }
+    }
+    case 'removeAnnouncement':
+      return { ...state, announcements: (state.announcements ?? []).filter((n) => n.id !== a.id) }
+    case 'sendKudos': {
+      const text = String(a.text ?? '').trim().slice(0, 120)
+      const ok = (id: string) => state.members.some((m) => m.id === id)
+      if (!text || !ok(a.from) || !ok(a.to) || a.from === a.to) return state
+      return { ...state, kudos: [...(state.kudos ?? []), { id: uid(), from: a.from, to: a.to, text, at: Date.now() }].slice(-300) }
+    }
+    case 'kudosSeen':
+      return { ...state, kudos: (state.kudos ?? []).map((k) => (k.id === a.id ? { ...k, seen: true } : k)) }
+    case 'setProfile': {
+      // A child picks their own avatar and color.
+      const emoji = typeof a.emoji === 'string' ? a.emoji.trim().slice(0, 8) : ''
+      const color = typeof a.color === 'string' && /^[a-z]{3,10}$/.test(a.color) ? a.color : ''
+      return { ...state, members: state.members.map((m) => (m.id === a.memberId ? { ...m, ...(emoji ? { emoji } : {}), ...(color ? { color } : {}) } : m)) }
+    }
+    case 'setMember': {
+      const name = typeof a.name === 'string' ? a.name.trim().slice(0, 20) : ''
+      const birthday = typeof a.birthday === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(a.birthday) ? a.birthday : a.birthday === '' ? '' : undefined
+      return {
+        ...state,
+        members: state.members.map((m) => (m.id !== a.memberId ? m : {
+          ...m,
+          ...(name ? { name } : {}),
+          ...(birthday !== undefined ? { birthday: birthday || undefined, ...(birthday ? { birthYear: Number(birthday.slice(0, 4)) } : {}) } : {}),
+        })),
+      }
+    }
+    case 'saveDate': {
+      const title = String(a.title ?? '').trim().slice(0, 40)
+      if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(a.date)) return state
+      return { ...state, dates: [...(state.dates ?? []), { id: uid(), title, icon: String(a.icon ?? '').slice(0, 8) || '📌', date: a.date, yearly: !!a.yearly }].slice(-50) }
+    }
+    case 'removeDate':
+      return { ...state, dates: (state.dates ?? []).filter((d) => d.id !== a.id) }
+    case 'goalReached': {
+      // Archive the goal and start counting again for the next one.
+      const g = state.settings.goal
+      return {
+        ...state,
+        goalsDone: [...(state.goalsDone ?? []), { title: g.title, icon: g.icon, target: g.target, reachedAt: Date.now() }],
+        settings: { ...state.settings, goal: { ...g, since: Date.now() } },
       }
     }
     case 'saveDriver': {

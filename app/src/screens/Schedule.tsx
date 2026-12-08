@@ -7,6 +7,7 @@ import {
 } from '../lib/schedule'
 import { api, useStore } from '../store'
 import { IconPicker } from '../components/IconPicker'
+import { datesOn } from '../lib/family'
 import type { Activity, AgendaItem, Member } from '../types'
 
 // ---------- 💑 the parents' own items (fetched only by a signed-in parent) ----------
@@ -108,7 +109,13 @@ export function Schedule({ member, parent }: { member: Member; parent: boolean }
           </div>
         )}
         <div className="grid gap-2">
-          {occs.length === 0 && ours.length === 0 && <Empty>{parent ? 'אין כלום ביום הזה' : (mine ? 'אין לך כלום ביום הזה' : 'אין כלום ביום הזה')}</Empty>}
+          {datesOn(state, day).map((d) => (
+            <div key={d.id} className="rounded-2xl bg-amber-50 border border-amber-200 p-3 flex items-center gap-3">
+              <span className="text-2xl">{d.icon}</span>
+              <span className="font-semibold flex-1">{d.title}{d.age ? ` (${d.age})` : ''}</span>
+            </div>
+          ))}
+          {occs.length === 0 && ours.length === 0 && !datesOn(state, day).length && <Empty>{parent ? 'אין כלום ביום הזה' : (mine ? 'אין לך כלום ביום הזה' : 'אין כלום ביום הזה')}</Empty>}
           {merge(occs, ours).map((x) =>
             'activity' in x ? (
               <ActivityCard key={x.activity.id} occ={x} me={parent ? undefined : member.id} onOpen={parent ? () => setOpen(x) : undefined} />

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Avatar, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
 import { children } from '../lib/game'
 import { api, useStore } from '../store'
+import { Testing } from './Testing'
 import type { Reward, Role, WalletSettings } from '../types'
 
 const num = (v: string) => Math.max(0, Number(v) || 0)
@@ -85,6 +86,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
         </div>
       </Section>
       {editReward && <RewardForm reward={editReward} currency={currency} onClose={() => setEditReward(null)} />}
+      <div className="mt-6 pt-4 border-t border-slate-200"><Testing /></div>
     </Sheet>
   )
 }

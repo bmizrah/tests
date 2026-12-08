@@ -9,3 +9,6 @@ body { background: #f8fafc; color: #0f172a; -webkit-tap-highlight-color: transpa
 
 @keyframes pop { 0% { transform: scale(.6); opacity: 0 } 60% { transform: scale(1.1) } 100% { transform: scale(1); opacity: 1 } }
 .animate-pop { animation: pop .35s ease-out; }
+
+@keyframes confetti-fall { 0% { transform: translateY(-2rem) rotate(0); opacity: 1 } 100% { transform: translateY(16rem) rotate(540deg); opacity: 0 } }
+.confetti { position: absolute; top: 0; pointer-events: none; animation-name: confetti-fall; animation-timing-function: linear; animation-iteration-count: infinite; }

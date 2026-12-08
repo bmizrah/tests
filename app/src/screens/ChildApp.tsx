@@ -4,7 +4,7 @@ import { Avatar, Bar, BottomNav, Empty, Field, Section, Sheet, Toast, btnGhost, 
 import { children, coinsOf, dayKey, homeworkPoints, taskPoints, levelInfo, levelTitle, pendingOf, rewardsFor, streakOf, tasksFor, weekCompare, xpOf, type TodayItem } from '../lib/game'
 import { MENTOR_POINTS, useStore } from '../store'
 import type { Member } from '../types'
-import { Family } from './Family'
+import { Announcements, Family, KudosInbox } from './Family'
 import { Shopping } from './Shopping'
 import { KidMoney } from './Wallet'
 import { Schedule, TodayActivities } from './Schedule'
@@ -104,6 +104,8 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
       <main className="max-w-xl mx-auto px-4 pt-5">
         {tab === 'home' && (
           <>
+            <Announcements />
+            <KudosInbox member={member} />
             <Reminders member={member} />
             <TodayActivities member={member} onOpen={() => setTab('week')} />
             <ParentNotes member={member} currency={cur} />
@@ -126,7 +128,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
         {tab === 'week' && <Schedule member={member} parent={false} />}
         {tab === 'shop' && <MoneyTab member={member} coins={coins} onBuy={(t) => flash(t)} />}
         {tab === 'groceries' && <Shopping member={member} isParent={false} />}
-        {tab === 'family' && <Family />}
+        {tab === 'family' && <Family member={member} parent={false} />}
       </main>
 
       <BottomNav dark={teen} active={tab} onChange={setTab} tabs={[
