@@ -54,8 +54,9 @@ export function rotationOwners(state: AppState, d = new Date()): Map<string, str
   const owners = new Map<string, string>()
   const load = new Map<string, number>()
   const week = weekIndex(d)
-  for (const task of state.tasks) {
-    if (!task.active || task.hidden || task.kind !== 'rotation' || !task.assignees.length) continue
+  const ws = weekStart(d)
+  const rotations = state.tasks.filter((t) => t.active && !t.hidden && t.kind === 'rotation' && t.assignees.length)
+  for (const task of rotations) {
     const n = task.assignees.length
     let owner = currentCompletion(state, task, undefined, d)?.memberId
     if (!owner) {
@@ -68,6 +69,11 @@ export function rotationOwners(state: AppState, d = new Date()): Map<string, str
     }
     owners.set(task.id, owner!)
     load.set(owner!, (load.get(owner!) ?? 0) + 1)
+  }
+  // A parent's swap for this week moves only that chore (unless someone already did it).
+  for (const task of rotations) {
+    const forced = task.weekOwner?.[ws]
+    if (forced && task.assignees.includes(forced) && !currentCompletion(state, task, undefined, d)) owners.set(task.id, forced)
   }
   return owners
 }
@@ -101,6 +107,7 @@ export function tasksFor(state: AppState, member: Member, d = new Date()) {
 
   for (const task of state.tasks) {
     if (!task.active || task.hidden) continue
+    if (task.kind !== 'homework' && !onDay(task, d)) continue
     switch (task.kind) {
       case 'routine':
         if (task.assignees.includes(member.id)) routine.push({ task, done: currentCompletion(state, task, member.id, d) })
@@ -130,6 +137,36 @@ export function tasksFor(state: AppState, member: Member, d = new Date()) {
   }
   homework.sort((a, b) => (a.task.dueDate ?? '').localeCompare(b.task.dueDate ?? ''))
   return { routine, chores, homework, bounties }
+}
+
+export const HE_DAY_LETTERS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳']
+
+/** Does the task show up on this weekday? (no days set = every day) */
+export const onDay = (task: Task, d = new Date()) => !task.days?.length || task.days.includes(d.getDay())
+
+/** "א׳ ד׳" – or '' when it's every day. */
+export const daysLabel = (task: Task) => (task.days?.length && task.days.length < 7 ? [...task.days].sort().map((x) => HE_DAY_LETTERS[x]).join(' ') : '')
+
+/**
+ * What a child can earn this week from their own tasks (not counting open "first one takes it" tasks):
+ * daily tasks × the days they show up, weekly and one-off tasks once.
+ */
+export function weekPotential(state: AppState, member: Member, d = new Date()) {
+  const owners = rotationOwners(state, d)
+  let total = 0
+  const items: { task: Task; perWeek: number; times: number }[] = []
+  for (const task of state.tasks) {
+    if (!task.active || task.hidden) continue
+    const mine = task.kind === 'rotation' ? owners.get(task.id) === member.id
+      : (task.kind === 'routine' || task.kind === 'oneoff') && task.assignees.includes(member.id)
+    if (!mine) continue
+    if (task.kind === 'oneoff' && currentCompletion(state, task, member.id, d)?.status === 'approved') continue
+    const times = task.recurrence === 'daily' ? (task.days?.length || 7) : 1
+    const perWeek = taskPoints(task, member.id) * times
+    total += perWeek
+    items.push({ task, perWeek, times })
+  }
+  return { total, items }
 }
 
 /** Homework whose due date passed and that the child hasn't marked as done. */

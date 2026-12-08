@@ -37,6 +37,10 @@ export interface Task {
   active: boolean
   /** Parent switched it off: stays in the parent's list, children don't see it. */
   hidden?: boolean
+  /** Weekdays it shows up on (0 = Sunday … 6 = Saturday). Empty/missing = every day. */
+  days?: number[]
+  /** Rotation: a parent's swap for one week – week start (YYYY-MM-DD) → child who does it that week. */
+  weekOwner?: Record<string, string>
   createdBy: string
   createdAt: number
 }

@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import { Avatar, BottomNav, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
-import { children, overdueHomework, rotationOwner } from '../lib/game'
+import { useMemo, useState } from 'react'
+import { Avatar, BottomNav, Empty, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
+import { HE_DAY_LETTERS, children, daysLabel, overdueHomework, rotationOwner, weekPotential, weekStart } from '../lib/game'
 import { useStore } from '../store'
 import type { Member, Task, TaskKind } from '../types'
 import { Family } from './Family'
@@ -70,7 +70,7 @@ function Tasks({ member }: { member: Member }) {
     .filter((g) => g.list.length)
 
   const who = (t: Task) => {
-    if (t.kind === 'rotation') return `${t.hidden ? '' : `השבוע: ${name(rotationOwner(state, t) ?? '')} · `}סבב: ${t.assignees.map(name).join(' ← ')}`
+    if (t.kind === 'rotation') return `${t.hidden ? '' : `השבוע: ${name(rotationOwner(state, t) ?? '')}${t.weekOwner?.[weekStart()] ? ' (הוחלף)' : ''} · `}סבב: ${t.assignees.map(name).join(' ← ')}`
     if (t.kind === 'bounty') return t.assignees.length ? t.assignees.map(name).join(', ') : 'פתוח לכולם'
     return t.assignees.length === kids.length ? 'כל הילדים' : t.assignees.map(name).join(', ')
   }
@@ -102,6 +102,36 @@ function Tasks({ member }: { member: Member }) {
   const [confirmDel, setConfirmDel] = useState<string | null>(null)
   const hiddenCount = active.filter((t) => t.hidden).length
   // Homework whose date passed and that wasn't marked done.
+  const [view, setView] = useState<string>('all')
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('tasks-collapsed') ?? '[]')) } catch { return new Set() }
+  })
+  const toggleGroup = (k: string) => {
+    const next = new Set(collapsed)
+    if (next.has(k)) next.delete(k); else next.add(k)
+    setCollapsed(next)
+    try { localStorage.setItem('tasks-collapsed', JSON.stringify([...next])) } catch { /* ignore */ }
+  }
+  const [swapping, setSwapping] = useState<Task | null>(null)
+  const [merging, setMerging] = useState<Task[] | null>(null)
+  const [similarOk, setSimilarOk] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('tasks-similar-ok') ?? '[]') } catch { return [] }
+  })
+  // Near-duplicates: same kind, one title contains the other (e.g. "לנקות את המקלחת" / "…כולל אסלה").
+  const similar = useMemo(() => {
+    const list = active.filter((t) => t.kind !== 'homework')
+    const groupOf = new Map<string, Task[]>()
+    for (const t of list) {
+      const norm = t.title.trim()
+      const g = [...groupOf.values()].find((g) => g[0].kind === t.kind && g.some((x) => x.title.includes(norm) || norm.includes(x.title.trim())))
+      if (g) g.push(t); else groupOf.set(t.id, [t])
+    }
+    return [...groupOf.values()].filter((g) => g.length > 1)
+  }, [active])
+  const groupKey = (g: Task[]) => g.map((t) => t.id).sort().join(',')
+  const openSimilar = similar.filter((g) => !similarOk.includes(groupKey(g)))
+  const potentials = useMemo(() => new Map(kids.map((k) => [k.id, weekPotential(state, k)])), [state, kids])
+
   const overdue = overdueHomework(state)
   const lateDays = new Map(overdue.map((o) => [o.task.id, o.days]))
   const [reminded, setReminded] = useState<Set<string>>(new Set())
@@ -118,6 +148,20 @@ function Tasks({ member }: { member: Member }) {
         <button onClick={() => setEditing('new')} className={btnPrimary}>+ משימה חדשה</button>
         <button onClick={addPack} className={btnGhost}>✨ משימות לפי גיל</button>
       </div>
+      <div className="flex gap-2 overflow-x-auto mb-4 pb-1">
+        <button onClick={() => setView('all')} className={`shrink-0 rounded-full border px-3 py-1.5 text-sm ${view === 'all' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-200'}`}>כל המשימות</button>
+        {kids.map((k) => (
+          <button key={k.id} onClick={() => setView(k.id)} className={`shrink-0 rounded-full border px-3 py-1.5 text-sm ${view === k.id ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-200'}`}>
+            {k.name} · 🪙 {potentials.get(k.id)?.total ?? 0}
+          </button>
+        ))}
+      </div>
+      {view === 'all' && openSimilar.map((g) => (
+        <div key={groupKey(g)} className="bg-amber-50 border border-amber-200 rounded-2xl p-3 mb-4 flex items-center gap-3">
+          <span className="flex-1 text-sm text-amber-900">🧐 יש {g.length} משימות דומות: "{g[0].title}"{g.slice(1).map((t) => ` / "${t.title}"`).join('')}</span>
+          <button className="rounded-xl bg-amber-500 text-white font-semibold px-3 py-2 text-sm shrink-0" onClick={() => setMerging(g)}>לבחור</button>
+        </div>
+      ))}
       {duplicates.length > 0 && (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 mb-4 flex items-center gap-3">
           <span className="flex-1 text-sm text-amber-900">נמצאו {duplicates.length} משימות כפולות. הילדים רואים אותן כמה פעמים.</span>
@@ -125,7 +169,8 @@ function Tasks({ member }: { member: Member }) {
             onClick={() => duplicates.forEach((t) => dispatch({ type: 'archiveTask', taskId: t.id }))}>🧹 להסיר כפולות</button>
         </div>
       )}
-      {overdue.length > 0 && (
+      {view !== 'all' && <KidWeek memberId={view} onEdit={setEditing} />}
+      {view === 'all' && overdue.length > 0 && (
         <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 mb-4">
           <div className="text-sm text-rose-900 mb-2">⏰ {overdue.length === 1 ? 'משימת לימודים אחת שעבר לה התאריך ולא סומנה כגמורה.' : `${overdue.length} משימות לימודים שעבר להן התאריך ולא סומנו כגמורות.`}</div>
           <div className="flex gap-2">
@@ -135,18 +180,22 @@ function Tasks({ member }: { member: Member }) {
             </button>
             <button className="flex-1 rounded-xl bg-rose-600 text-white font-semibold px-3 py-2 text-sm"
               onClick={() => { if (confirm('למחוק את כל משימות הלימודים שעבר להן התאריך?')) overdue.forEach((o) => dispatch({ type: 'archiveTask', taskId: o.task.id })) }}>
-              🗑️ למחוק את כולן
+              🗑️ {overdue.length === 1 ? 'למחוק אותה' : 'למחוק את כולן'}
             </button>
           </div>
         </div>
       )}
-      <p className="text-xs text-slate-400 -mt-3 mb-4 px-1">
+      {view === 'all' && <p className="text-xs text-slate-400 -mt-3 mb-4 px-1">
         לוחצים על משימה כדי לערוך אותה. 👁️ = הילדים רואים אותה, 🙈 = מוסתרת מהילדים (נשארת כאן ואפשר להחזיר).
         {hiddenCount > 0 && ` כרגע ${hiddenCount} מוסתרות.`}
-      </p>
-      {groups.map(({ k, list }) => (
-        <Section key={k} title={KIND_LABEL[k]}>
-          <div className="grid gap-2">
+      </p>}
+      {view === 'all' && groups.map(({ k, list }) => (
+        <section key={k} className="mb-6">
+          <button onClick={() => toggleGroup(k)} className="w-full flex items-baseline justify-between mb-2 px-1 text-right">
+            <h2 className="font-bold text-slate-800">{KIND_LABEL[k]} <span className="text-sm font-normal text-slate-400">({list.length})</span></h2>
+            <span className="text-sm text-slate-400">{collapsed.has(k) ? '▼ לפתוח' : '▲'}</span>
+          </button>
+          {!collapsed.has(k) && <div className="grid gap-2">
             {list.map((t) => (
               <div key={t.id} className={`rounded-2xl border p-3 flex items-center gap-2 overflow-hidden ${t.hidden ? 'bg-slate-50 border-dashed border-slate-300' : lateDays.has(t.id) ? 'bg-rose-50 border-rose-300' : 'bg-white border-slate-200'}`}>
                 <button onClick={() => setEditing(t)} className={`flex-1 min-w-0 overflow-hidden flex items-center gap-3 text-right ${t.hidden ? 'opacity-50' : ''}`}>
@@ -154,7 +203,7 @@ function Tasks({ member }: { member: Member }) {
                   <span className="flex-1 min-w-0">
                     <span className="block font-semibold">{t.title} <span className="text-sm font-normal text-slate-500">{pointsLabel(t)}</span></span>
                     <span className="block text-xs text-slate-500 truncate">
-                      {t.hidden ? 'מוסתרת מהילדים · ' : ''}{who(t)}{t.recurrence === 'daily' ? ' · יומי' : t.recurrence === 'weekly' ? ' · שבועי' : ''}{t.needsApproval ? ' · באישור' : ''}{t.dueDate && !lateDays.has(t.id) ? ` · עד ${t.dueDate.slice(8, 10)}/${t.dueDate.slice(5, 7)}` : ''}
+                      {t.hidden ? 'מוסתרת מהילדים · ' : ''}{who(t)}{t.recurrence === 'daily' ? ' · יומי' : t.recurrence === 'weekly' ? ' · שבועי' : ''}{daysLabel(t) ? ` · ${daysLabel(t)}` : ''}{t.needsApproval ? ' · באישור' : ''}{t.dueDate && !lateDays.has(t.id) ? ` · עד ${t.dueDate.slice(8, 10)}/${t.dueDate.slice(5, 7)}` : ''}
                     </span>
                     {lateDays.has(t.id) && <span className="block text-xs text-rose-700 font-semibold">⏰ עבר התאריך ({t.dueDate!.slice(8, 10)}/{t.dueDate!.slice(5, 7)}) – לפני {lateDays.get(t.id) === 1 ? 'יום' : `${lateDays.get(t.id)} ימים`}</span>}
                   </span>
@@ -167,6 +216,9 @@ function Tasks({ member }: { member: Member }) {
                   </div>
                 ) : (
                   <div className="flex gap-1 shrink-0">
+                    {t.kind === 'rotation' && !t.hidden && (
+                      <button onClick={() => setSwapping(t)} className="w-10 h-10 rounded-xl bg-sky-50 text-lg" aria-label="להחליף השבוע" title="להחליף השבוע">🔄</button>
+                    )}
                     {lateDays.has(t.id) && (
                       <button onClick={() => remind([t.id])} disabled={reminded.has(t.id)}
                         className="w-10 h-10 rounded-xl bg-indigo-50 text-lg disabled:opacity-40" aria-label="לתזכר" title="לתזכר">🔔</button>
@@ -183,11 +235,115 @@ function Tasks({ member }: { member: Member }) {
                 )}
               </div>
             ))}
-          </div>
-        </Section>
+          </div>}
+        </section>
       ))}
+      {swapping && <SwapSheet task={swapping} onClose={() => setSwapping(null)} />}
+      {merging && <MergeSheet group={merging} who={who} onClose={() => setMerging(null)}
+        onKeepAll={() => { const next = [...similarOk, groupKey(merging)]; setSimilarOk(next); try { localStorage.setItem('tasks-similar-ok', JSON.stringify(next)) } catch { /* ignore */ } setMerging(null) }} />}
       {editing && <TaskForm task={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} kids={kids} createdBy={member.id} />}
     </>
+  )
+}
+
+/** One child's week: what they have to do and what it's worth. */
+function KidWeek({ memberId, onEdit }: { memberId: string; onEdit: (t: Task) => void }) {
+  const { state } = useStore()
+  const kid = state.members.find((m) => m.id === memberId)
+  if (!kid) return null
+  const { total, items } = weekPotential(state, kid)
+  const open = state.tasks.filter((t) => t.active && !t.hidden && t.kind === 'bounty' && (t.assignees.length === 0 || t.assignees.includes(kid.id)))
+  const hw = state.tasks.filter((t) => t.active && t.kind === 'homework' && t.assignees.includes(kid.id))
+  const sections: [string, typeof items][] = [
+    ['שגרה', items.filter((i) => i.task.kind === 'routine')],
+    ['תורנויות השבוע', items.filter((i) => i.task.kind === 'rotation')],
+    ['משימות חד-פעמיות', items.filter((i) => i.task.kind === 'oneoff')],
+  ]
+  const row = (t: Task, right: string, sub: string) => (
+    <button key={t.id} onClick={() => onEdit(t)} className="w-full bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3 text-right">
+      <span className="text-2xl">{t.icon}</span>
+      <span className="flex-1 min-w-0"><span className="block font-semibold">{t.title}</span><span className="block text-xs text-slate-500">{sub}</span></span>
+      <span className="text-sm font-semibold text-amber-700 shrink-0">{right}</span>
+    </button>
+  )
+  const freq = (t: Task, times: number) => (t.recurrence === 'daily' ? (daysLabel(t) ? `${daysLabel(t)} (${times} פעמים)` : 'כל יום') : t.recurrence === 'weekly' ? `פעם בשבוע${daysLabel(t) ? ` · ${daysLabel(t)}` : ''}` : 'פעם אחת')
+  return (
+    <>
+      <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 mb-5 text-amber-950">
+        <div className="text-sm">השבוע {kid.name} יכול/ה להרוויח עד</div>
+        <div className="text-2xl font-extrabold">🪙 {total} {state.settings.currencyName}</div>
+        <div className="text-xs text-amber-800">ממשימות קבועות. משימות פתוחות ולימודים – בנוסף.</div>
+      </div>
+      {sections.map(([title, list]) => list.length > 0 && (
+        <Section key={title} title={title} aside={`🪙 ${list.reduce((s, i) => s + i.perWeek, 0)}`}>
+          <div className="grid gap-2">{list.map((i) => row(i.task, `${i.perWeek}`, freq(i.task, i.times)))}</div>
+        </Section>
+      ))}
+      {open.length > 0 && (
+        <Section title="🎯 משימות פתוחות שאפשר לקחת">
+          <div className="grid gap-2">{open.map((t) => row(t, `+${t.pointsFor?.[kid.id] ?? t.points}`, 'הראשון שלוקח – זוכה'))}</div>
+        </Section>
+      )}
+      {hw.length > 0 && (
+        <Section title="📚 לימודים">
+          <div className="grid gap-2">{hw.map((t) => row(t, `+${t.points}`, t.dueDate ? `עד ${t.dueDate.slice(8, 10)}/${t.dueDate.slice(5, 7)}` : ''))}</div>
+        </Section>
+      )}
+      {!items.length && !open.length && !hw.length && <Empty>אין משימות ל{kid.name} השבוע</Empty>}
+    </>
+  )
+}
+
+/** Swap a rotation chore to another child for this week only – the rotation itself stays. */
+function SwapSheet({ task, onClose }: { task: Task; onClose: () => void }) {
+  const { state, dispatch } = useStore()
+  const ws = weekStart()
+  const owner = rotationOwner(state, task)
+  const kids = task.assignees.map((id) => state.members.find((m) => m.id === id)!).filter(Boolean)
+  const save = (id: string | null) => {
+    const kept = Object.fromEntries(Object.entries(task.weekOwner ?? {}).filter(([w]) => w > ws))
+    dispatch({ type: 'updateTask', taskId: task.id, patch: { weekOwner: id ? { ...kept, [ws]: id } : kept } })
+    onClose()
+  }
+  return (
+    <Sheet open onClose={onClose} title={`🔄 ${task.title} – השבוע`}>
+      <p className="text-sm text-slate-600 mb-3">מי עושה את זה השבוע? רק לשבוע הזה – משבוע הבא הסבב ממשיך כרגיל.</p>
+      <div className="grid gap-2 mb-4">
+        {kids.map((k) => (
+          <button key={k.id} onClick={() => save(k.id)}
+            className={`flex items-center gap-3 rounded-2xl border p-3 ${k.id === owner ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 bg-white'}`}>
+            <Avatar member={k} size="sm" /><span className="flex-1 text-right font-semibold">{k.name}</span>
+            {k.id === owner && <span className="text-xs text-indigo-700">עכשיו</span>}
+          </button>
+        ))}
+      </div>
+      {task.weekOwner?.[ws] && <button className={`${btnGhost} w-full`} onClick={() => save(null)}>לחזור לסבב הרגיל</button>}
+    </Sheet>
+  )
+}
+
+/** Similar tasks: keep one (the others are removed) or say they are different. */
+function MergeSheet({ group, who, onClose, onKeepAll }: { group: Task[]; who: (t: Task) => string; onClose: () => void; onKeepAll: () => void }) {
+  const { dispatch } = useStore()
+  const keep = (t: Task) => {
+    if (!confirm(`להשאיר רק את "${t.title}" ולמחוק את ${group.length - 1} האחרות?`)) return
+    group.filter((x) => x.id !== t.id).forEach((x) => dispatch({ type: 'archiveTask', taskId: x.id }))
+    onClose()
+  }
+  return (
+    <Sheet open onClose={onClose} title="🧐 משימות דומות">
+      <p className="text-sm text-slate-600 mb-3">איזו להשאיר? האחרות יימחקו.</p>
+      <div className="grid gap-2 mb-4">
+        {group.map((t) => (
+          <div key={t.id} className="bg-white rounded-2xl border border-slate-200 p-3">
+            <div className="font-semibold">{t.icon} {t.title}</div>
+            <div className="text-xs text-slate-500 mb-2">{who(t)} · {t.recurrence === 'daily' ? 'יומי' : t.recurrence === 'weekly' ? 'שבועי' : 'פעם אחת'} · +{t.points}{t.needsApproval ? ' · באישור' : ''}</div>
+            <button className="rounded-xl bg-indigo-600 text-white text-sm font-semibold px-3 py-1.5" onClick={() => keep(t)}>להשאיר רק את זאת</button>
+          </div>
+        ))}
+      </div>
+      <button className={`${btnGhost} w-full`} onClick={onKeepAll}>הן שונות – להשאיר את כולן</button>
+    </Sheet>
   )
 }
 
@@ -205,6 +361,7 @@ function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: ()
     assignees: task?.assignees ?? kids.map((k) => k.id),
     needsApproval: task?.needsApproval ?? true,
     pointsFor: task?.pointsFor ?? ({} as Record<string, number>),
+    days: task?.days ?? ([] as number[]),
   })
   const [perChild, setPerChild] = useState(!!task?.pointsFor && Object.keys(task.pointsFor).length > 0)
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }))
@@ -221,7 +378,8 @@ function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: ()
     : undefined
 
   const save = () => {
-    const data = { ...f, title: f.title.trim(), pointsFor: pointsFor && Object.keys(pointsFor).length ? pointsFor : undefined }
+    const days = !homework && f.days.length && f.days.length < 7 ? [...f.days].sort() : undefined
+    const data = { ...f, title: f.title.trim(), pointsFor: pointsFor && Object.keys(pointsFor).length ? pointsFor : undefined, days }
     if (task) dispatch({ type: 'updateTask', taskId: task.id, patch: data })
     else dispatch({ type: 'addTask', task: { ...data, createdBy } })
     onClose()
@@ -256,6 +414,16 @@ function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: ()
               <button key={r} onClick={() => set('recurrence', r)} className={`rounded-xl py-2 border ${f.recurrence === r ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200'}`}>
                 {r === 'daily' ? 'כל יום' : 'פעם בשבוע'}
               </button>
+            ))}
+          </div>
+        </Field>
+      )}
+      {!homework && (
+        <Field group label={f.recurrence === 'weekly' ? 'באיזה יום זה מופיע? (בלי בחירה = כל השבוע)' : 'באילו ימים? (בלי בחירה = כל יום)'}>
+          <div className="grid grid-cols-7 gap-1">
+            {HE_DAY_LETTERS.map((l, i) => (
+              <button key={l} onClick={() => set('days', f.days.includes(i) ? f.days.filter((x) => x !== i) : [...f.days, i])}
+                className={`rounded-xl py-2 border text-sm ${f.days.includes(i) ? 'border-indigo-500 bg-indigo-50 font-semibold' : 'border-slate-200'}`}>{l}</button>
             ))}
           </div>
         </Field>
