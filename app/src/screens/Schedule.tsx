@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Avatar, Empty, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
+import { Avatar, Field, Section, Sheet, btnGhost, btnPrimary, inputCls, pal } from '../components/ui'
 import { HE_DAY_LETTERS, addDays, dayKey, parseDay } from '../lib/game'
 import {
-  ACTIVITY_ICONS, AGENDA_ICONS, BRING_PRESETS, agendaOn, rideOptions, dayActivities, dayTitle,
-  missingRides, rideLabel, shortDate, weekDays, whenLabel, type Occurrence,
+  ACTIVITY_ICONS, AGENDA_ICONS, BRING_PRESETS, HE_DAY_NAMES, agendaOn, rideOptions, dayActivities, dayTitle,
+  missingRides, rideLabel, weekDays, whenLabel, type Occurrence,
 } from '../lib/schedule'
 import { api, useStore } from '../store'
 import { IconPicker } from '../components/IconPicker'
@@ -37,6 +37,9 @@ function useAgenda(enabled: boolean) {
 
 type Filter = 'all' | 'us' | string
 
+const he = (d: string, o: Intl.DateTimeFormatOptions) => parseDay(d).toLocaleDateString('he-IL', o)
+const nowHM = () => { const n = new Date(); return `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}` }
+
 export function Schedule({ member, parent }: { member: Member; parent: boolean }) {
   const { state, dispatch, parentId } = useStore()
   const today = dayKey()
@@ -58,80 +61,124 @@ export function Schedule({ member, parent }: { member: Member; parent: boolean }
   const count = (d: string) => dayActivities(state, d, parent ? forMember : undefined).filter((o) => !o.cancelled && visible(o)).length + (parent && (filter === 'all' || filter === 'us') ? agendaOn(agenda.items, d).length : 0)
   const missing = parent ? missingRides(state, day) : []
   const weekly = (state.activities ?? []).filter((a) => !a.date && (!a.until || a.until >= today))
+  const week = weekDays(day)
+  const dates = filter === 'us' ? [] : datesOn(state, day)
+  const items = merge(occs, ours)
+  const allDay = items.filter((x) => !('activity' in x ? x.activity.time : x.time))
+  const timed = items.filter((x) => !!('activity' in x ? x.activity.time : x.time))
+  const n = occs.filter((o) => !o.cancelled).length + ours.length
+  const past = (end?: string, start?: string) => day < today || (day === today && !!(end ?? start) && (end ?? start)! < nowHM())
+  const monthLabel = he(week[0], { month: 'long' }) === he(week[6], { month: 'long' })
+    ? he(week[0], { month: 'long', year: 'numeric' })
+    : `${he(week[0], { month: 'long' })} – ${he(week[6], { month: 'long', year: 'numeric' })}`
 
   return (
-    <>
-      {/* week strip */}
-      <div className="flex items-center gap-1 mb-3">
-        <button onClick={() => setDay(addDays(day, -7))} className="w-8 h-8 rounded-full bg-white border border-slate-200 shrink-0" aria-label="שבוע קודם">›</button>
-        <div className="grid grid-cols-7 gap-1 flex-1">
-          {weekDays(day).map((d) => {
-            const n = count(d)
+    <div className="min-w-0">
+      {/* the week */}
+      <div className="bg-white rounded-3xl border border-slate-200 p-3 mb-3 shadow-sm">
+        <div className="flex items-center gap-2 mb-2">
+          <button onClick={() => setDay(addDays(day, -7))} className="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-500 text-lg" aria-label="שבוע קודם">›</button>
+          <div className="flex-1 text-center font-bold text-slate-800">{monthLabel}</div>
+          <button onClick={() => setDay(addDays(day, 7))} className="w-8 h-8 rounded-full hover:bg-slate-100 text-slate-500 text-lg" aria-label="שבוע הבא">‹</button>
+        </div>
+        <div className="grid grid-cols-7 gap-0.5">
+          {week.map((d) => {
+            const c = count(d)
             const on = d === day
             return (
-              <button key={d} onClick={() => setDay(d)}
-                className={`rounded-xl py-1.5 flex flex-col items-center text-xs border ${on ? 'bg-indigo-600 text-white border-indigo-600' : d === today ? 'bg-indigo-50 border-indigo-200' : 'bg-white border-slate-200'}`}>
-                <span className="font-semibold">{HE_DAY_LETTERS[parseDay(d).getDay()]}</span>
-                <span className={on ? 'opacity-90' : 'text-slate-400'}>{shortDate(d)}</span>
-                <span className="h-2 flex gap-0.5 mt-0.5">{Array.from({ length: Math.min(n, 3) }, (_, i) => <i key={i} className={`w-1 h-1 rounded-full ${on ? 'bg-white' : 'bg-indigo-400'}`} />)}</span>
+              <button key={d} onClick={() => setDay(d)} className="min-w-0 flex flex-col items-center gap-0.5 py-1">
+                <span className={`text-[11px] ${d === today ? 'text-indigo-600 font-bold' : 'text-slate-400'}`}>{HE_DAY_LETTERS[parseDay(d).getDay()]}</span>
+                <span className={`w-9 h-9 rounded-full flex items-center justify-center font-semibold ${on ? 'bg-indigo-600 text-white shadow' : d === today ? 'text-indigo-600 ring-2 ring-indigo-200' : 'text-slate-700'}`}>
+                  {Number(d.slice(8, 10))}
+                </span>
+                <span className="h-1.5 flex gap-0.5">{Array.from({ length: Math.min(c, 3) }, (_, i) => <i key={i} className="w-1.5 h-1.5 rounded-full bg-indigo-300" />)}</span>
               </button>
             )
           })}
         </div>
-        <button onClick={() => setDay(addDays(day, 7))} className="w-8 h-8 rounded-full bg-white border border-slate-200 shrink-0" aria-label="שבוע הבא">‹</button>
       </div>
 
+      {/* whose */}
       {!parent && (
-        <div className="grid grid-cols-2 gap-1 mb-3 bg-slate-200/60 rounded-full p-1">
+        <div className="grid grid-cols-2 gap-1 mb-4 bg-slate-200/60 rounded-full p-1">
           {[{ v: true, label: '🙋 שלי' }, { v: false, label: '👨‍👩‍👧‍👦 כל המשפחה' }].map((o) => (
             <button key={o.label} onClick={() => setMine(o.v)} className={`rounded-full py-1.5 text-sm font-semibold ${mine === o.v ? 'bg-white shadow-sm' : 'text-slate-500'}`}>{o.label}</button>
           ))}
         </div>
       )}
       {parent && (
-        <div className="flex gap-1.5 overflow-x-auto pb-1 mb-3 -mx-1 px-1">
-          {[{ id: 'all', label: 'כולם' }, ...kids.map((k) => ({ id: k.id, label: k.name })), ...state.members.filter((m) => m.role === 'parent').map((p) => ({ id: p.id, label: p.name })), { id: 'us', label: '💑 שלנו' }].map((c) => (
+        <div className="flex gap-1.5 overflow-x-auto pb-1 mb-4 [scrollbar-width:none]">
+          {[{ id: 'all', label: 'כולם', icon: '👨‍👩‍👧‍👦' }, ...kids.map((k) => ({ id: k.id, label: k.name, icon: k.emoji })), ...state.members.filter((m) => m.role === 'parent').map((p) => ({ id: p.id, label: p.name, icon: p.emoji })), { id: 'us', label: 'שלנו', icon: '💑' }].map((c) => (
             <button key={c.id} onClick={() => setFilter(c.id)}
-              className={`rounded-full px-3 py-1.5 text-sm whitespace-nowrap border ${filter === c.id ? (c.id === 'us' ? 'bg-rose-500 text-white border-rose-500' : 'bg-slate-800 text-white border-slate-800') : 'bg-white border-slate-200'}`}>
-              {c.label}
+              className={`shrink-0 rounded-full pl-3 pr-1.5 py-1 text-sm flex items-center gap-1.5 border ${filter === c.id ? (c.id === 'us' ? 'bg-rose-500 text-white border-rose-500' : 'bg-slate-800 text-white border-slate-800') : 'bg-white border-slate-200 text-slate-700'}`}>
+              <span className="text-base">{c.icon}</span>{c.label}
             </button>
           ))}
         </div>
       )}
 
-      <Section title={dayTitle(day, today)} aside={day !== today ? <button onClick={() => setDay(today)} className="text-indigo-600 text-sm">להיום</button> : undefined}>
-        {missing.length > 0 && filter !== 'us' && (
-          <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3 mb-2 text-sm">
-            <div className="font-semibold text-rose-800 mb-1">🚗 עוד לא נקבע מי מסיע</div>
-            {missing.map(({ occ, leg }) => (
-              <RidePicker key={occ.activity.id + leg} occ={occ} leg={leg} compact />
-            ))}
+      {/* the day */}
+      <div className="flex items-end gap-2 mb-3 px-1">
+        <div className="flex-1">
+          <div className="text-xl font-bold text-slate-900">
+            יום {HE_DAY_NAMES[parseDay(day).getDay()]}
+            {day === today && <span className="text-xs font-semibold bg-indigo-100 text-indigo-700 rounded-full px-2 py-0.5 mr-2 align-middle">היום</span>}
+            {day === addDays(today, 1) && <span className="text-xs font-semibold bg-slate-100 text-slate-600 rounded-full px-2 py-0.5 mr-2 align-middle">מחר</span>}
           </div>
-        )}
-        <div className="grid gap-2">
-          {datesOn(state, day).map((d) => (
-            <div key={d.id} className="rounded-2xl bg-amber-50 border border-amber-200 p-3 flex items-center gap-3">
-              <span className="text-2xl">{d.icon}</span>
+          <div className="text-sm text-slate-500">{he(day, { day: 'numeric', month: 'long' })}{n ? ` · ${n === 1 ? 'דבר אחד' : `${n} דברים`}` : ''}</div>
+        </div>
+        {day !== today && <button onClick={() => setDay(today)} className="text-sm text-indigo-600 font-semibold bg-indigo-50 rounded-full px-3 py-1">להיום</button>}
+      </div>
+
+      {missing.length > 0 && filter !== 'us' && (
+        <div className="rounded-2xl bg-rose-50 border border-rose-200 p-3 mb-3 text-sm">
+          <div className="font-semibold text-rose-800 mb-1">🚗 צריך לקבוע מי מסיע</div>
+          {missing.map(({ occ, leg }) => <RidePicker key={occ.activity.id + leg} occ={occ} leg={leg} compact />)}
+        </div>
+      )}
+
+      {(dates.length > 0 || allDay.length > 0) && (
+        <div className="grid gap-1.5 mb-3">
+          {dates.map((d) => (
+            <div key={d.id} className="rounded-2xl bg-amber-50 border border-amber-200 px-3 py-2 flex items-center gap-2">
+              <span className="text-xl">{d.icon}</span>
               <span className="font-semibold flex-1">{d.title}{d.age ? ` (${d.age})` : ''}</span>
             </div>
           ))}
-          {occs.length === 0 && ours.length === 0 && !datesOn(state, day).length && <Empty>{parent ? 'אין כלום ביום הזה' : (mine ? 'אין לך כלום ביום הזה' : 'אין כלום ביום הזה')}</Empty>}
-          {merge(occs, ours).map((x) =>
-            'activity' in x ? (
-              <ActivityCard key={x.activity.id} occ={x} me={parent ? undefined : member.id} onOpen={parent ? () => setOpen(x) : undefined} />
-            ) : (
-              <button key={x.id} onClick={() => setEditingUs(x)} className="text-right rounded-2xl bg-rose-50 border border-rose-200 p-3 flex gap-3 items-start">
-                <span className="text-2xl">{x.icon}</span>
-                <div className="flex-1 min-w-0">
-                  <div className="font-semibold">{x.title}</div>
-                  <div className="text-sm text-rose-800/70">{whenLabel(x)}{x.days.length ? ' · כל שבוע' : ''} · רק לשניכם 💑</div>
-                  {x.note && <div className="text-sm text-slate-600 mt-1">{x.note}</div>}
-                </div>
-              </button>
-            ),
-          )}
+          {allDay.map((x) => 'activity' in x
+            ? <ActivityCard key={x.activity.id} occ={x} me={parent ? undefined : member.id} onOpen={parent ? () => setOpen(x) : undefined} />
+            : <AgendaCard key={x.id} item={x} onOpen={() => setEditingUs(x)} />)}
         </div>
-      </Section>
+      )}
+
+      {timed.length > 0 && (
+        <div className="grid gap-2 mb-3">
+          {timed.map((x) => {
+            const t = 'activity' in x ? x.activity : x
+            const done = past(t.end, t.time)
+            return (
+              <div key={'activity' in x ? x.activity.id : x.id} className={`flex gap-2 items-stretch ${done ? 'opacity-60' : ''}`}>
+                <div className="w-12 shrink-0 text-center pt-3" dir="ltr">
+                  <div className="font-bold text-slate-800 leading-none">{t.time}</div>
+                  {t.end && <div className="text-[11px] text-slate-400 mt-1">{t.end}</div>}
+                </div>
+                <div className="flex-1 min-w-0">
+                  {'activity' in x
+                    ? <ActivityCard occ={x} me={parent ? undefined : member.id} onOpen={parent ? () => setOpen(x) : undefined} hideTime />
+                    : <AgendaCard item={x} onOpen={() => setEditingUs(x)} hideTime />}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {!items.length && !dates.length && (
+        <div className="rounded-3xl border-2 border-dashed border-slate-200 py-8 text-center text-slate-400 mb-3">
+          <div className="text-3xl mb-1">🌤️</div>
+          {parent ? 'יום פנוי – אין כלום ביום הזה' : mine ? 'אין לך כלום ביום הזה' : 'אין כלום ביום הזה'}
+        </div>
+      )}
 
       {parent && (
         <>
@@ -140,18 +187,29 @@ export function Schedule({ member, parent }: { member: Member; parent: boolean }
             <button className="rounded-2xl bg-rose-500 text-white font-semibold py-3" onClick={() => setEditingUs({ date: day, days: [], icon: '💑' })}>+ 💑 רק לנו</button>
           </div>
           {weekly.length > 0 && (
-            <Section title="קבוע כל שבוע" aside={weekly.length}>
-              <div className="grid gap-1.5">
-                {weekly.sort((a, b) => a.days[0] - b.days[0] || a.time.localeCompare(b.time)).map((a) => (
-                  <button key={a.id} onClick={() => setEditing(a)} className="text-right bg-white rounded-xl border border-slate-200 px-3 py-2 flex items-center gap-2 text-sm">
-                    <span className="text-lg">{a.icon}</span>
-                    <span className="font-semibold">{a.title}</span>
-                    <span className="text-slate-500 flex-1 truncate">· {a.memberIds.map((id) => byId(id)?.name).join(', ')}</span>
-                    <span className="text-slate-500 whitespace-nowrap">{a.days.map((d) => HE_DAY_LETTERS[d]).join(' ')} {a.time}</span>
-                  </button>
-                ))}
+            <Section title="🔁 קבוע כל שבוע" aside={weekly.length}>
+              <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100">
+                {[0, 1, 2, 3, 4, 5, 6].map((wd) => {
+                  const list = weekly.filter((a) => a.days.includes(wd)).sort((a, b) => a.time.localeCompare(b.time))
+                  if (!list.length) return null
+                  return (
+                    <div key={wd} className="flex gap-3 px-3 py-2">
+                      <div className="w-12 shrink-0 text-sm font-bold text-slate-500 pt-1.5">{HE_DAY_NAMES[wd]}</div>
+                      <div className="flex-1 min-w-0 grid gap-0.5">
+                        {list.map((a) => (
+                          <button key={a.id} onClick={() => setEditing(a)} className="text-right flex items-center gap-2 py-1 text-sm min-w-0">
+                            <span className="text-slate-500 w-11 shrink-0" dir="ltr">{a.time}</span>
+                            <span className="text-lg">{a.icon}</span>
+                            <span className="font-semibold truncate">{a.title}</span>
+                            <span className="text-slate-400 truncate">{a.memberIds.map((id) => byId(id)?.name).join(', ')}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
-              <p className="text-xs text-slate-400 mt-2 px-1">💑 מה שתרשמו "רק לנו" נשמר בנפרד – הילדים לא מקבלים אותו בכלל, גם לא בטלפון שלהם.</p>
+              <p className="text-xs text-slate-400 mt-2 px-1">לוחצים על חוג כדי לשנות אותו לכל השבועות. 💑 מה שתרשמו "רק לנו" נשמר בנפרד – הילדים לא רואים אותו, גם לא בטלפון שלהם.</p>
             </Section>
           )}
         </>
@@ -168,7 +226,7 @@ export function Schedule({ member, parent }: { member: Member; parent: boolean }
           onSave={async (item) => { const err = await agenda.save({ item }); if (!err) setEditingUs(null); return err }}
           onRemove={async (id) => { await agenda.save({ remove: id }); setEditingUs(null) }} />
       )}
-    </>
+    </div>
   )
 }
 
@@ -179,39 +237,64 @@ function merge(occs: Occurrence[], ours: AgendaItem[]): (Occurrence | AgendaItem
 
 // ---------- cards ----------
 
-function ActivityCard({ occ, me, onOpen }: { occ: Occurrence; me?: string; onOpen?: () => void }) {
+function AgendaCard({ item: x, onOpen, hideTime }: { item: AgendaItem; onOpen: () => void; hideTime?: boolean }) {
+  return (
+    <button onClick={onOpen} className="w-full text-right rounded-2xl bg-rose-50 border border-rose-200 p-3 flex gap-3 items-start">
+      <span className="text-2xl">{x.icon}</span>
+      <div className="flex-1 min-w-0">
+        <div className="font-semibold">{x.title}</div>
+        <div className="text-xs text-rose-800/70 mt-0.5">{hideTime ? '' : `${whenLabel(x)} · `}{x.days.length ? 'כל שבוע · ' : ''}רק לשניכם 💑</div>
+        {x.note && <div className="text-sm text-slate-600 mt-1">{x.note}</div>}
+      </div>
+    </button>
+  )
+}
+
+function RidePill({ label, who }: { label: string; who: string | null }) {
+  return (
+    <span className={`text-xs rounded-full px-2 py-0.5 border ${who ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-rose-50 border-rose-200 text-rose-700 font-semibold'}`}>
+      {label}: {who ?? 'מי מסיע?'}
+    </span>
+  )
+}
+
+function ActivityCard({ occ, me, onOpen, hideTime }: { occ: Occurrence; me?: string; onOpen?: () => void; hideTime?: boolean }) {
   const { state } = useStore()
   const a = occ.activity
   const people = a.memberIds.map((id) => state.members.find((m) => m.id === id)).filter((m): m is Member => !!m)
   const to = rideLabel(state, occ.rideTo)
   const back = rideLabel(state, occ.rideBack)
   const Wrap = onOpen ? 'button' : 'div'
+  const when = hideTime ? (a.date && a.dateEnd && a.dateEnd > a.date ? whenLabel(a).split(' · ').slice(1).join(' · ') : '') : whenLabel(a)
+  const sub = [when, a.place ? `📍 ${a.place}` : '', occ.cancelled ? 'לא מתקיים ביום הזה' : ''].filter(Boolean).join(' · ')
   return (
-    <Wrap onClick={onOpen} className={`text-right w-full rounded-2xl border p-3 flex gap-3 items-start ${occ.cancelled ? 'bg-slate-50 border-slate-200 opacity-60' : 'bg-white border-slate-200'}`}>
-      <span className="text-3xl w-10 text-center">{a.icon}</span>
-      <div className="flex-1 min-w-0">
-        <div className={`font-semibold ${occ.cancelled ? 'line-through' : ''}`}>{a.title}</div>
-        <div className="text-sm text-slate-500">
-          {whenLabel(a)}{a.place ? ` · 📍 ${a.place}` : ''}{occ.cancelled ? ' · בוטל ביום הזה' : ''}
+    <Wrap onClick={onOpen} className={`text-right w-full rounded-2xl border overflow-hidden flex ${occ.cancelled ? 'bg-slate-50 border-slate-200 opacity-60' : 'bg-white border-slate-200 shadow-sm'}`}>
+      <span className="w-1.5 shrink-0 flex flex-col">{people.map((m) => <i key={m.id} className={`flex-1 ${pal(m).bar}`} />)}</span>
+      <div className="flex-1 min-w-0 p-3 flex gap-3 items-start">
+        <span className="text-2xl w-8 text-center shrink-0">{a.icon}</span>
+        <div className="flex-1 min-w-0">
+          <div className={`font-semibold text-slate-900 ${occ.cancelled ? 'line-through' : ''}`}>{a.title}</div>
+          {sub && <div className="text-xs text-slate-500 mt-0.5">{sub}</div>}
+          {(!me || !a.memberIds.includes(me)) && people.length > 0 && (
+            <div className="flex items-center gap-1.5 mt-1.5 text-sm text-slate-600">
+              <span className="flex -space-x-2 space-x-reverse">{people.map((m) => <Avatar key={m.id} member={m} size="sm" />)}</span>
+              <span className="truncate">{people.map((m) => m.name).join(', ')}</span>
+            </div>
+          )}
+          {!occ.cancelled && !a.noRide && (
+            <div className="flex flex-wrap gap-1 mt-2">
+              <RidePill label="🚗 הלוך" who={to} />
+              <RidePill label="🏠 חזור" who={back} />
+            </div>
+          )}
+          {!occ.cancelled && !!a.bring?.length && (
+            <div className="flex flex-wrap items-center gap-1 mt-1.5">
+              <span className="text-xs text-amber-800">🎒</span>
+              {a.bring.map((b) => <span key={b} className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-full px-2 py-0.5">{b}</span>)}
+            </div>
+          )}
+          {a.note && <div className="text-xs text-slate-600 mt-1.5 bg-slate-50 rounded-lg px-2 py-1">📝 {a.note}</div>}
         </div>
-        {(!me || !a.memberIds.includes(me)) && (
-          <div className="flex items-center gap-1 mt-1.5">
-            {people.map((m) => <Avatar key={m.id} member={m} size="sm" />)}
-            <span className="text-sm text-slate-600 mr-1">{people.map((m) => m.name).join(', ')}</span>
-          </div>
-        )}
-        {!occ.cancelled && !a.noRide && (
-          <div className="text-sm mt-1.5">
-            🚗 הלוך: <b className={to ? '' : 'text-rose-600'}>{to ?? 'עוד לא נקבע'}</b>
-            {' · '}חזור: <b className={back ? '' : 'text-rose-600'}>{back ?? 'עוד לא נקבע'}</b>
-          </div>
-        )}
-        {!occ.cancelled && !!a.bring?.length && (
-          <div className="flex flex-wrap gap-1 mt-1.5">
-            {a.bring.map((b) => <span key={b} className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-full px-2 py-0.5">{b}</span>)}
-          </div>
-        )}
-        {a.note && <div className="text-sm text-slate-600 mt-1">{a.note}</div>}
       </div>
     </Wrap>
   )
