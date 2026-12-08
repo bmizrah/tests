@@ -3,7 +3,7 @@ import { Avatar, Bar, Empty, Field, Section, Sheet, btnGhost, btnPrimary, inputC
 import { children, coinsOf } from '../lib/game'
 import { closesSince, indexAt, lastDayChange, latestClose } from '../lib/market'
 import {
-  addMonths, allowancePaid, breakdown, convertedInMonth, daysLeft, depositValue, giftAmount, giftDue, giftFor, hebrewMonth, monthKey,
+  addMonths, allowancePaid, breakdown, convertedInMonth, daysLeft, depositValue, giftAmount, giftDue, giftFor, giftLeftThisMonth, giftWaiting, hebrewMonth, monthKey,
   monthSummary, openDeposits, pct, previousMonth, round2, savingsInvested, savingsTotal, shekel, advanceLimit, walletBalance, whatIfWithdraw, withdrawn,
 } from '../lib/wallet'
 import { useStore } from '../store'
@@ -261,12 +261,23 @@ function DepositSheet({ open, onClose, member, balance }: { open: boolean; onClo
   const [v, setV] = useState('')
   const amount = Math.min(parseAmount(v), max)
   const gift = giftFor(state, member.id, amount)
+  const monthLeft = giftLeftThisMonth(state, member.id)
+  const capLeft = round2(Math.max(0, w.giftCap - giftWaiting(state, member.id)))
+  const room = Math.min(monthLeft, capLeft)
   const idx = indexAt(state.market, clockNow())
   return (
     <Sheet open={open} onClose={onClose} title="📈 להשקיע ב-S&P 500">
       {!idx ? <Empty>נתוני הבורסה עוד נטענים – נסו שוב עוד מעט</Empty>
         : max <= 0 ? <Empty>{balance <= 0 ? 'אין כסף בארנק כרגע' : `הגעת לתקרת ההשקעה (${shekel(w.depositCap)})`}</Empty> : (
         <>
+          <div className={`rounded-2xl p-3 mb-3 text-sm ${room > 0 ? 'bg-violet-50 border border-violet-200 text-violet-950' : 'bg-slate-50 border border-slate-200 text-slate-600'}`}>
+            {room > 0
+              ? <>🎁 נשארו לך החודש <b>{shekel(room)}</b> שאבא יכפיל</>
+              : monthLeft <= 0
+                ? <>🎁 את ההכפלה של החודש כבר קיבלת. מ-1 בחודש הבא אבא שוב יכפיל עד {shekel(w.members[member.id]?.base ?? 0)}.</>
+                : <>🎁 כבר מחכות לך {shekel(giftWaiting(state, member.id))} מתנות מאבא (זו התקרה). כשהן יגיעו – אפשר שוב לקבל הכפלה.</>}
+            <div className="text-xs opacity-75 mt-0.5">כל חודש אבא מכפיל עד {shekel(w.members[member.id]?.base ?? 0)} שמשקיעים (כמו דמי הכיס). מה שמעל – מושקע בבורסה בלי מתנה.</div>
+          </div>
           <Field label={`כמה להשקיע? (עד ${shekel(max)})`}>
             <input className={`${inputCls} text-2xl text-center`} inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} placeholder="₪" autoFocus />
           </Field>
@@ -274,8 +285,8 @@ function DepositSheet({ open, onClose, member, balance }: { open: boolean; onClo
             <div className="grid gap-2 mb-4">
               <div className="rounded-2xl bg-violet-50 border border-violet-200 p-3 text-violet-950 text-sm">
                 {gift > 0
-                  ? <>🎁 אם לא תמשוך עד <b>{fmtDate(addMonths(clockNow(), term))}</b> – אבא יוסיף לך <b>{shekel(gift)}</b>. זה מאבא, לא מהבורסה.</>
-                  : 'אבא כבר הבטיח את כל המתנה שלו על השקעות קודמות – על ההשקעה הזאת אין מתנה, אבל היא עדיין צמודה למדד.'}
+                  ? <>🎁 אם לא תמשוך עד <b>{fmtDate(addMonths(clockNow(), term))}</b> – אבא יוסיף לך <b>{shekel(gift)}</b>{gift < amount ? <> (על {shekel(gift)} מתוך {shekel(amount)} – זה מה שנשאר להכפלה החודש)</> : ''}. זה מאבא, לא מהבורסה.</>
+                  : 'על ההשקעה הזאת אין מתנה, אבל היא עדיין צמודה למדד – עולה ויורדת עם הבורסה.'}
               </div>
               <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 text-sm text-slate-700">
                 <div className="font-semibold mb-1">📊 ומה הבורסה יכולה לעשות?</div>

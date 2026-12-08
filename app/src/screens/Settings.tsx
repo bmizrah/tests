@@ -58,12 +58,13 @@ export function Settings({ onClose }: { onClose: () => void }) {
           <Field label="תקרת השקעה לילד ₪">
             <input className={inputCls} inputMode="numeric" value={w.depositCap} onChange={(e) => setW({ ...w, depositCap: num(e.target.value) })} />
           </Field>
-          <Field label="🎁 מתנה מאבא עד ₪">
+          <Field label="🎁 מתנות שמחכות – עד ₪">
             <input className={inputCls} inputMode="numeric" value={w.giftCap} onChange={(e) => setW({ ...w, giftCap: num(e.target.value) })} />
           </Field>
         </div>
         <p className="text-xs text-slate-400 px-1">
-          החיסכון צמוד למדד S&amp;P 500 האמיתי. מי שלא מושך עד תאריך המתנה מקבל מאבא סכום כמו שהפקיד (עד התקרה, לכל ההפקדות שמחכות למתנה).
+          החיסכון צמוד למדד S&amp;P 500 האמיתי. מי שלא מושך עד תאריך המתנה מקבל מאבא סכום כמו שהפקיד – כל חודש עד גובה דמי הכיס הבסיסיים שלו,
+          ובסך הכול עד התקרה של מתנות שמחכות.
           שינוי חל על הפקדות חדשות בלבד.
         </p>
       </Section>

@@ -2,7 +2,9 @@
  * Pocket money and the kids' savings ("the bank of dad"). Rules: docs/DECISIONS.md, section W.
  *  - Savings follow the real S&P 500: a deposit buys index units at that day's close, its value goes up and down with the index.
  *  - Money can come out any time, at the day's value (a drop becomes a real loss).
- *  - 🎁 Dad's gift: on the gift date, dad adds as much as was deposited (up to his cap) – only for money that stayed in.
+ *  - 🎁 Dad's gift: on the gift date, dad adds as much as was deposited – only for money that stayed in. At most the child's
+ *    monthly pocket money each calendar month (so money taken out and put back in doesn't get doubled again), and at most
+ *    giftCap waiting at once.
  *    The gift is shown apart from the market, so it's clear what came from dad and what from the stock market.
  */
 import type { AppState, Deposit, MarketData } from '../types'
@@ -92,10 +94,21 @@ export function whatIfWithdraw(d: Deposit, amount: number, m: MarketData | undef
   return { value, units, giftLost, closes: amount >= value - 0.005, marketNow: round2(marketNow) }
 }
 
-/** Dad's gift for a new deposit of `amount`: as much as deposited, within what's left of his cap. */
+/** 🎁 How much dad still doubles this calendar month: the monthly pocket money minus gifts already promised on this month's deposits. */
+export function giftLeftThisMonth(s: AppState, memberId: string, now = clockNow()) {
+  const month = monthKey(new Date(now))
+  const used = s.deposits.reduce((sum, d) => (d.memberId === memberId && monthKey(new Date(d.start)) === month ? sum + d.gift : sum), 0)
+  return round2(Math.max(0, (s.settings.wallet.members[memberId]?.base ?? 0) - used))
+}
+
+/** Gifts promised and still waiting for their date (what giftCap counts). */
+export const giftWaiting = (s: AppState, memberId: string, now = clockNow()) =>
+  round2(openDeposits(s, memberId).filter((d) => !giftDue(d, now)).reduce((sum, d) => sum + d.gift, 0))
+
+/** Dad's gift for a new deposit of `amount`: as much as deposited – within this month's limit and the waiting-gifts cap. */
 export function giftFor(s: AppState, memberId: string, amount: number, now = clockNow()) {
-  const pending = openDeposits(s, memberId).filter((d) => !giftDue(d, now)).reduce((sum, d) => sum + d.gift, 0)
-  return round2(Math.max(0, Math.min(amount, s.settings.wallet.giftCap - pending)))
+  const room = Math.min(giftLeftThisMonth(s, memberId, now), s.settings.wallet.giftCap - giftWaiting(s, memberId, now))
+  return round2(Math.max(0, Math.min(amount, room)))
 }
 
 // ---------- per-child totals ----------
