@@ -52,7 +52,7 @@ export function PushSettings({ member, compact }: { member: Member; compact?: bo
 
   const run = async (f: () => Promise<string | null | void>, ok?: string) => {
     setBusy(true); setMsg(null)
-    const err = await f().catch(() => 'משהו השתבש – נסו שוב')
+    const err = await f().catch((e: unknown) => `משהו השתבש – נסו שוב. (פרטים: ${e instanceof Error ? `${e.name}: ${e.message}` : String(e)})`)
     setBusy(false)
     setMsg(err || ok || null)
     load()

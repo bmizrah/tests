@@ -37,7 +37,8 @@ export async function enablePush(memberId: string, off: PushKind[] = []): Promis
     ? 'ההתראות חסומות בטלפון הזה. צריך לאשר אותן בהגדרות של הדפדפן / הטלפון, ואז לנסות שוב.'
     : 'לא אושר. אפשר לנסות שוב.'
   const reg = await registration()
-  await navigator.serviceWorker.ready
+  // Don't wait forever if the service worker never becomes active (seen on some Android phones).
+  await Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no(new Error('service worker לא נטען')), 15000))])
   let sub = await reg.pushManager.getSubscription()
   if (!sub) {
     const k = await api<{ key: string }>('/api/push')
