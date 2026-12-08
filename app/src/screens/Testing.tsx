@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { Section, btnGhost, btnPrimary } from '../components/ui'
 import { api, useStore } from '../store'
+import { clockDate } from '../lib/clock'
+import { dayKey, hebrewDay } from '../lib/game'
 
 /**
  * Parents' testing tools.
  *  - Test mode: the server snapshots everything; play freely with the kids; at the end return to the snapshot.
- *  - Time travel (test mode only): make savings deposits "age" so you can see one mature.
+ *  - Time travel (test mode only): the app's clock jumps ahead – new day, new tasks, streaks, rotation, savings.
  *  - Reset activity: a clean start that keeps the setup (tasks, rewards, settings).
  */
 export function Testing() {
@@ -13,6 +15,7 @@ export function Testing() {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const sandbox = state.sandbox
+  const jumped = sandbox?.daysAdvanced ?? 0
 
   const call = async (body: object) => {
     setBusy(true); setErr(null)
@@ -28,18 +31,34 @@ export function Testing() {
           <div className="text-amber-900">
             <div className="font-bold">מצב ניסיון פעיל</div>
             <div className="text-sm">מאז {new Date(sandbox.startedAt).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}
-              {sandbox.daysAdvanced > 0 && ` · קפצנו ${sandbox.daysAdvanced} ימים קדימה`}</div>
+</div>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button className={btnGhost} onClick={() => dispatch({ type: 'timeTravel', days: 30 })}>⏩ חודש קדימה</button>
-            <button className={btnGhost} onClick={() => dispatch({ type: 'timeTravel', days: 180 })}>⏩ חצי שנה קדימה</button>
+          <div className="rounded-xl bg-white/70 p-3">
+            <div className="text-sm text-amber-900 mb-2">
+              📆 באפליקציה עכשיו: <b>{hebrewDay(dayKey())}, {clockDate().toLocaleDateString('he-IL', { day: 'numeric', month: 'long' })}</b>
+              {jumped > 0 && <span className="text-amber-700"> ({jumped === 1 ? 'יום אחד' : `${jumped} ימים`} אחרי היום האמיתי)</span>}
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <button className={`${btnPrimary} px-2`} onClick={() => dispatch({ type: 'timeTravel', days: 1 })}>⏩ יום הבא</button>
+              <button className={`${btnGhost} px-2`} onClick={() => dispatch({ type: 'timeTravel', days: 7 })}>שבוע קדימה</button>
+              <button className={`${btnGhost} px-2`} onClick={() => dispatch({ type: 'timeTravel', days: 30 })}>חודש קדימה</button>
+            </div>
+            <p className="text-xs text-amber-800 mt-2">
+              כל האפליקציה עוברת ליום החדש: מה שעשו נשאר באתמול, מופיעות משימות חדשות, הרצף 🔥 ממשיך או נשבר, התורנות מתחלפת בשבוע חדש,
+              החיסכון מתקרב למתנה{state.settings.wallet.autoAllowance ? ' ודמי הכיס נכנסים בחודש חדש' : ''}.
+            </p>
           </div>
-          <p className="text-xs text-amber-800">הקפיצה בזמן משפיעה על החסכונות בלבד – כדי לראות פיקדון מבשיל ואת ההכפלה.</p>
-          <button className={btnPrimary} disabled={busy}
-            onClick={() => confirm('לסיים את מצב הניסיון ולהשאיר את כל מה שקרה בו? (זה מה שרוצים כשמשתמשים באפליקציה באמת)') && call({ action: 'end', restore: false })}>
-            ✓ לסיים ולהשאיר את מה שקרה
-          </button>
-          <button className="text-sm text-rose-600 underline" disabled={busy}
+          {jumped > 0 ? (
+            <div className="text-xs text-amber-900 bg-amber-100 rounded-xl p-2.5">
+              ⏩ קפצתם קדימה בזמן, אז מה שקרה בניסיון הוא "מהעתיד" ולא יכול להישאר כאמיתי. בסיום חוזרים בדיוק למצב שלפני.
+            </div>
+          ) : (
+            <button className={btnPrimary} disabled={busy}
+              onClick={() => confirm('לסיים את מצב הניסיון ולהשאיר את כל מה שקרה בו? (זה מה שרוצים כשמשתמשים באפליקציה באמת)') && call({ action: 'end', restore: false })}>
+              ✓ לסיים ולהשאיר את מה שקרה
+            </button>
+          )}
+          <button className={jumped > 0 ? btnPrimary : 'text-sm text-rose-600 underline'} disabled={busy}
             onClick={() => confirm(`⚠️ לחזור למצב של ${new Date(sandbox.startedAt).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })}?\n\nכל מה שקרה מאז – משימות, כסף, קניות, לוח השבוע – יימחק ולא יחזור.`)
               && confirm('בטוח? אין דרך לבטל את זה.') && call({ action: 'end', restore: true })}>
             ↩️ למחוק את מה שקרה ולחזור למצב שלפני

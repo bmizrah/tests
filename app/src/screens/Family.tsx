@@ -6,6 +6,7 @@ import { activeAnnouncements, daysLeftLabel, upcomingDates, weekTogether } from 
 import { shortDate } from '../lib/schedule'
 import { useStore } from '../store'
 import type { Member } from '../types'
+import { clockNow, clockDate } from '../lib/clock'
 
 /**
  * Shared family view. Deliberately no ranking between siblings:
@@ -25,8 +26,8 @@ export function Family({ member, parent }: { member: Member; parent: boolean }) 
   const week = weekTogether(state)
   const dates = upcomingDates(state, 60)
   const byId = (id: string) => state.members.find((m) => m.id === id)
-  const feed = (state.kudos ?? []).filter((k) => k.at > Date.now() - 14 * 864e5).slice(-8).reverse()
-  const weekend = [5, 6].includes(new Date().getDay())
+  const feed = (state.kudos ?? []).filter((k) => k.at > clockNow() - 14 * 864e5).slice(-8).reverse()
+  const weekend = [5, 6].includes(clockDate().getDay())
 
   return (
     <div>

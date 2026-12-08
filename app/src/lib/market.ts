@@ -4,6 +4,7 @@
  * The server keeps them in the shared state (state.market), so the browser and the server value savings the same way.
  */
 import type { AppState, MarketData } from '../types'
+import { clockNow } from './clock'
 
 const DAY = 864e5
 
@@ -35,7 +36,7 @@ export function lastDayChange(m: MarketData | undefined): number | undefined {
 /** Closes from `fromMs` on – for the small chart. */
 export const closesSince = (m: MarketData | undefined, fromMs: number) => (m?.spx ?? []).filter(([d]) => d >= dayOf(fromMs))
 
-export const hasMarket = (s: AppState) => !!indexAt(s.market, Date.now())
+export const hasMarket = (s: AppState) => !!indexAt(s.market, clockNow())
 
 /** Parse FRED's CSV ("observation_date,SP500" then "2026-12-03,7405.98"; holidays are "."). */
 export function parseFredCsv(csv: string): [string, number][] {

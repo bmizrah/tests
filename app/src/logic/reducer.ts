@@ -8,10 +8,11 @@ import { indexAt } from '../lib/market'
 import { PHOTO_ID } from '../lib/photoId'
 import { DATE, TIME } from '../lib/schedule'
 import {
-  addMonths, allowancePaid, convertedInMonth, depositValue, giftFor, round2, savingsInvested, unitsHeld, advanceLimit, walletBalance,
+  addMonths, allowancePaid, convertedInMonth, monthKey, depositValue, giftFor, round2, savingsInvested, unitsHeld, advanceLimit, walletBalance,
 } from '../lib/wallet'
 import { createSeed, defaultWallet } from '../seed'
 import type { Activity, AppState, Completion, FamilyGoal, LedgerEntry, Reward, ShoppingItem, Task, WalletSettings } from '../types'
+import { clockNow, syncClock } from '../lib/clock'
 
 export const MENTOR_POINTS = 20
 export const STUDY_SESSION_POINTS = 20
@@ -102,7 +103,7 @@ export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>
 
 const money = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? round2(n) : 0)
 
-const entry = (e: Omit<LedgerEntry, 'id' | 'at'>): LedgerEntry => ({ ...e, id: uid(), at: Date.now() })
+const entry = (e: Omit<LedgerEntry, 'id' | 'at'>): LedgerEntry => ({ ...e, id: uid(), at: clockNow() })
 
 /** addTask is parent-only, except a child adding their own homework. */
 export function requiresParent(a: Action): boolean {
@@ -158,7 +159,7 @@ function cleanActivity(state: AppState, x: Partial<Activity> | undefined): Activ
     note: str(x.note, 120) || undefined,
     from: date ? undefined : day(x.from),
     until: date ? undefined : day(x.until),
-    createdAt: Date.now(),
+    createdAt: clockNow(),
   }
 }
 
@@ -172,6 +173,7 @@ function walletWithDefaults(w: WalletSettings | undefined): WalletSettings {
 }
 
 export function reducer(state: AppState, a: Action): AppState {
+  syncClock(state)
   switch (a.type) {
     case 'complete': {
       const task = state.tasks.find((t) => t.id === a.taskId)
@@ -192,7 +194,7 @@ export function reducer(state: AppState, a: Action): AppState {
         periodKey: pk,
         points: task.kind === 'homework' ? homeworkPoints(task) : taskPoints(task, a.memberId),
         status: task.needsApproval ? 'pending' : 'approved',
-        createdAt: Date.now(),
+        createdAt: clockNow(),
         ...(photo ? { photo } : {}),
       }
       return { ...state, completions: [...state.completions, c] }
@@ -209,7 +211,7 @@ export function reducer(state: AppState, a: Action): AppState {
         periodKey: dayKey(),
         points: MENTOR_POINTS,
         status: 'pending',
-        createdAt: Date.now(),
+        createdAt: clockNow(),
       }
       return { ...state, completions: [...state.completions, c] }
     }
@@ -220,12 +222,12 @@ export function reducer(state: AppState, a: Action): AppState {
       return {
         ...state,
         completions: state.completions.map((c) => (c.id === a.completionId && c.status === 'pending'
-          ? { ...c, status: a.approve ? 'approved' : 'rejected', points: c.points + bonus, note, bonus: bonus || undefined, reviewedAt: Date.now() }
+          ? { ...c, status: a.approve ? 'approved' : 'rejected', points: c.points + bonus, note, bonus: bonus || undefined, reviewedAt: clockNow() }
           : c)),
       }
     }
     case 'addTask':
-      return { ...state, tasks: [...state.tasks, { ...a.task, id: uid(), active: true, createdAt: Date.now() }] }
+      return { ...state, tasks: [...state.tasks, { ...a.task, id: uid(), active: true, createdAt: clockNow() }] }
     case 'archiveTask':
       return { ...state, tasks: state.tasks.map((t) => (t.id === a.taskId ? { ...t, active: false } : t)) }
     case 'addTest': {
@@ -245,7 +247,7 @@ export function reducer(state: AppState, a: Action): AppState {
         dueDate: due,
         active: true,
         createdBy: a.memberId,
-        createdAt: Date.now(),
+        createdAt: clockNow(),
       }))
       return { ...state, tasks: [...state.tasks, ...tasks] }
     }
@@ -256,7 +258,7 @@ export function reducer(state: AppState, a: Action): AppState {
         ...state,
         purchases: [
           ...state.purchases,
-          { id: uid(), rewardId: r.id, title: r.title, memberId: a.memberId, cost: r.cost, status: 'requested', createdAt: Date.now() },
+          { id: uid(), rewardId: r.id, title: r.title, memberId: a.memberId, cost: r.cost, status: 'requested', createdAt: clockNow() },
         ],
       }
     }
@@ -267,7 +269,7 @@ export function reducer(state: AppState, a: Action): AppState {
     case 'setGoal':
       return {
         ...state,
-        settings: { ...state.settings, goal: { ...a.goal, since: a.reset ? Date.now() : state.settings.goal.since } },
+        settings: { ...state.settings, goal: { ...a.goal, since: a.reset ? clockNow() : state.settings.goal.since } },
       }
     case 'reset':
       // Keep the test-mode flag so a reset inside test mode can still be undone.
@@ -288,7 +290,7 @@ export function reducer(state: AppState, a: Action): AppState {
       const next = same
         ? items.map((i) => (i === same ? { ...i, qty: i.qty + qty, pending: same.pending && pending ? true : undefined } : i))
         : [...items, {
-            id: uid(), name, code: a.item.code, price: a.item.price, unit: a.item.unit, qty, addedBy: a.memberId, addedAt: Date.now(), inCart: false,
+            id: uid(), name, code: a.item.code, price: a.item.price, unit: a.item.unit, qty, addedBy: a.memberId, addedAt: clockNow(), inCart: false,
             ...(pending ? { pending: true } : {}), ...(ranOut ? { ranOut: true } : {}),
           }]
       return { ...state, shopping: { ...state.shopping, items: next } }
@@ -337,7 +339,7 @@ export function reducer(state: AppState, a: Action): AppState {
         items: bought.map(({ name, code, qty, price }) => ({ name, code, qty, price })),
         total: Math.round(bought.reduce((s, i) => s + (i.price ?? 0) * i.qty, 0) * 100) / 100,
         by: a.memberId,
-        at: Date.now(),
+        at: clockNow(),
       }
       return {
         ...state,
@@ -349,7 +351,7 @@ export function reducer(state: AppState, a: Action): AppState {
     case 'updateTask':
       return { ...state, tasks: state.tasks.map((t) => (t.id === a.taskId ? { ...t, ...a.patch } : t)) }
     case 'addTasks':
-      return { ...state, tasks: [...state.tasks, ...a.tasks.map((t) => ({ ...t, id: uid(), active: true, createdAt: Date.now() }))] }
+      return { ...state, tasks: [...state.tasks, ...a.tasks.map((t) => ({ ...t, id: uid(), active: true, createdAt: clockNow() }))] }
     case 'upsertReward': {
       const { id, ...rest } = a.reward
       if (!rest.title?.trim() || !(rest.cost > 0)) return state
@@ -396,14 +398,14 @@ export function reducer(state: AppState, a: Action): AppState {
       const reason = String(a.reason ?? '').trim().slice(0, 80)
       const open = (state.moneyRequests ?? []).filter((r) => r.memberId === a.memberId && r.status === 'requested').reduce((s, r) => s + r.amount, 0)
       if (!amount || amount + open > walletBalance(state, a.memberId)) return state
-      const r = { id: uid(), memberId: a.memberId, amount, reason, status: 'requested' as const, at: Date.now() }
+      const r = { id: uid(), memberId: a.memberId, amount, reason, status: 'requested' as const, at: clockNow() }
       return { ...state, moneyRequests: [...(state.moneyRequests ?? []), r].slice(-200) }
     }
     case 'resolveMoneyRequest': {
       const r = (state.moneyRequests ?? []).find((x) => x.id === a.id && x.status === 'requested')
       if (!r) return state
       const pay = a.pay && r.amount <= walletBalance(state, r.memberId)
-      const done = { ...r, status: pay ? 'paid' as const : 'declined' as const, resolvedAt: Date.now(), by: a.by }
+      const done = { ...r, status: pay ? 'paid' as const : 'declined' as const, resolvedAt: clockNow(), by: a.by }
       return {
         ...state,
         moneyRequests: (state.moneyRequests ?? []).map((x) => (x.id === r.id ? done : x)),
@@ -414,7 +416,7 @@ export function reducer(state: AppState, a: Action): AppState {
       const amount = money(a.amount)
       const note = String(a.note ?? '').trim().slice(0, 80)
       if (!amount || !note || !state.members.some((m) => m.id === a.memberId)) return state
-      const x = { id: uid(), memberId: a.memberId, amount, note, by: a.by, at: Date.now() }
+      const x = { id: uid(), memberId: a.memberId, amount, note, by: a.by, at: clockNow() }
       return { ...state, extras: [...(state.extras ?? []), x] }
     }
     case 'removeExtra':
@@ -458,8 +460,8 @@ export function reducer(state: AppState, a: Action): AppState {
       const text = String(a.text ?? '').trim().slice(0, 140)
       if (!text) return state
       const days = Math.min(30, Math.max(1, Math.round(Number(a.days) || 3)))
-      const x = { id: uid(), text, icon: String(a.icon ?? '').slice(0, 8) || '📣', by: a.by, at: Date.now(), until: Date.now() + days * 864e5 }
-      return { ...state, announcements: [...(state.announcements ?? []).filter((n) => n.until > Date.now() - 7 * 864e5), x].slice(-30) }
+      const x = { id: uid(), text, icon: String(a.icon ?? '').slice(0, 8) || '📣', by: a.by, at: clockNow(), until: clockNow() + days * 864e5 }
+      return { ...state, announcements: [...(state.announcements ?? []).filter((n) => n.until > clockNow() - 7 * 864e5), x].slice(-30) }
     }
     case 'removeAnnouncement':
       return { ...state, announcements: (state.announcements ?? []).filter((n) => n.id !== a.id) }
@@ -467,7 +469,7 @@ export function reducer(state: AppState, a: Action): AppState {
       const text = String(a.text ?? '').trim().slice(0, 120)
       const ok = (id: string) => state.members.some((m) => m.id === id)
       if (!text || !ok(a.from) || !ok(a.to) || a.from === a.to) return state
-      return { ...state, kudos: [...(state.kudos ?? []), { id: uid(), from: a.from, to: a.to, text, at: Date.now() }].slice(-300) }
+      return { ...state, kudos: [...(state.kudos ?? []), { id: uid(), from: a.from, to: a.to, text, at: clockNow() }].slice(-300) }
     }
     case 'kudosSeen':
       return { ...state, kudos: (state.kudos ?? []).map((k) => (k.id === a.id ? { ...k, seen: true } : k)) }
@@ -501,8 +503,8 @@ export function reducer(state: AppState, a: Action): AppState {
       const g = state.settings.goal
       return {
         ...state,
-        goalsDone: [...(state.goalsDone ?? []), { title: g.title, icon: g.icon, target: g.target, reachedAt: Date.now() }],
-        settings: { ...state.settings, goal: { ...g, since: Date.now() } },
+        goalsDone: [...(state.goalsDone ?? []), { title: g.title, icon: g.icon, target: g.target, reachedAt: clockNow() }],
+        settings: { ...state.settings, goal: { ...g, since: clockNow() } },
       }
     }
     case 'saveDriver': {
@@ -526,7 +528,7 @@ export function reducer(state: AppState, a: Action): AppState {
       const w = state.settings.wallet
       const amount = money(a.amount)
       const term = w.members[a.memberId]?.termMonths
-      const now = Date.now()
+      const now = clockNow()
       const idx = indexAt(state.market, now)
       if (!amount || !term || !idx || amount > walletBalance(state, a.memberId) || savingsInvested(state, a.memberId) + amount > w.depositCap + 1e-9) return state
       const id = uid()
@@ -542,7 +544,7 @@ export function reducer(state: AppState, a: Action): AppState {
     case 'depositWithdraw': {
       // Sells units at today's close – whatever the market did is now real.
       const d = state.deposits.find((x) => x.id === a.depositId && x.status === 'open')
-      const now = Date.now()
+      const now = clockNow()
       const idx = indexAt(state.market, now)
       if (!d || !idx) return state
       const value = depositValue(d, state.market, now)
@@ -562,11 +564,11 @@ export function reducer(state: AppState, a: Action): AppState {
     case 'nudge': {
       const text = String(a.text ?? '').trim().slice(0, 300)
       if (!text || !state.members.some((m) => m.id === a.memberId)) return state
-      const n = { id: uid(), memberId: a.memberId, text, by: a.by, at: Date.now() }
+      const n = { id: uid(), memberId: a.memberId, text, by: a.by, at: clockNow() }
       return { ...state, nudges: [...(state.nudges ?? []), n].slice(-100) }
     }
     case 'nudgeSeen':
-      return { ...state, nudges: (state.nudges ?? []).map((n) => (n.id === a.id && !n.seenAt ? { ...n, seenAt: Date.now() } : n)) }
+      return { ...state, nudges: (state.nudges ?? []).map((n) => (n.id === a.id && !n.seenAt ? { ...n, seenAt: clockNow() } : n)) }
     case 'setSavingsGoal': {
       const name = String(a.name ?? '').trim().slice(0, 40)
       const amount = money(a.amount)
@@ -587,20 +589,19 @@ export function reducer(state: AppState, a: Action): AppState {
         ledger: [],
         deposits: [],
         shopping: { items: [], orders: [], basket: state.shopping.basket },
-        settings: { ...state.settings, goal: { ...state.settings.goal, since: Date.now() } },
+        settings: { ...state.settings, goal: { ...state.settings.goal, since: clockNow() } },
       }
     case 'timeTravel': {
-      // Test mode only: pretend `days` passed for savings, so a deposit can mature in front of the kids.
+      // Test mode only: the app's clock jumps `days` ahead – a new day with new tasks, streaks, rotation, savings maturing.
       const days = Math.floor(a.days)
-      if (!state.sandbox || !(days > 0) || days > 400) return state
-      const ms = days * 864e5
-      return {
-        ...state,
-        deposits: state.deposits.map((d) => (d.status === 'open'
-          ? { ...d, start: d.start - ms, end: d.end - ms, withdrawals: d.withdrawals.map((w) => ({ ...w, at: w.at - ms })) }
-          : d)),
-        sandbox: { ...state.sandbox, daysAdvanced: state.sandbox.daysAdvanced + days },
+      if (!state.sandbox || !(days > 0) || days > 400 || state.sandbox.daysAdvanced + days > 800) return state
+      let next: AppState = { ...state, sandbox: { ...state.sandbox, daysAdvanced: state.sandbox.daysAdvanced + days } }
+      if (state.settings.wallet.autoAllowance) {
+        syncClock(next)
+        next = reducer(next, { type: 'payAllowance', month: monthKey(), by: 'auto' })
       }
+      syncClock(next)
+      return next
     }
   }
 }

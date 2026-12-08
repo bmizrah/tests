@@ -1,10 +1,11 @@
 import type { AppState, Completion, Member, Reward, Task } from '../types'
 import { coinsConverted } from './wallet'
+import { clockNow, clockDate } from './clock'
 
 // ---------- dates (local time, weeks start on Sunday as in Israel) ----------
 
 export const pad = (n: number) => String(n).padStart(2, '0')
-export const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+export const dayKey = (d = clockDate()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 
 export function parseDay(key: string): Date {
   const [y, m, d] = key.split('-').map(Number)
@@ -17,14 +18,14 @@ export function addDays(key: string, days: number): string {
   return dayKey(d)
 }
 
-export function weekStart(d = new Date()): string {
+export function weekStart(d = clockDate()): string {
   const s = new Date(d.getFullYear(), d.getMonth(), d.getDate())
   s.setDate(s.getDate() - s.getDay())
   return dayKey(s)
 }
 
 /** Whole weeks since a fixed Sunday – used to rotate chores. */
-export function weekIndex(d = new Date()): number {
+export function weekIndex(d = clockDate()): number {
   const epoch = new Date(2024, 0, 7) // a Sunday
   return Math.floor((parseDay(weekStart(d)).getTime() - epoch.getTime()) / (7 * 864e5))
 }
@@ -38,7 +39,7 @@ export const hebrewDay = (key: string) => `יום ${HE_DAYS[parseDay(key).getDay
 
 // ---------- tasks ----------
 
-export function periodKey(task: Task, d = new Date()): string {
+export function periodKey(task: Task, d = clockDate()): string {
   if (task.recurrence === 'daily') return dayKey(d)
   if (task.recurrence === 'weekly') return `W:${weekStart(d)}`
   return 'once'
@@ -51,7 +52,7 @@ export function periodKey(task: Task, d = new Date()): string {
  * rotation coins so far this week. A chore already done (or waiting for approval) this
  * period stays with whoever did it.
  */
-export function rotationOwners(state: AppState, d = new Date()): Map<string, string> {
+export function rotationOwners(state: AppState, d = clockDate()): Map<string, string> {
   const owners = new Map<string, string>()
   const load = new Map<string, number>()
   const week = weekIndex(d)
@@ -83,14 +84,14 @@ export function rotationOwners(state: AppState, d = new Date()): Map<string, str
   return owners
 }
 
-export function rotationOwner(state: AppState, task: Task, d = new Date()): string | undefined {
+export function rotationOwner(state: AppState, task: Task, d = clockDate()): string | undefined {
   return rotationOwners(state, d).get(task.id)
 }
 
 const live = (c: Completion) => c.status !== 'rejected'
 
 /** The completion (pending/approved) for this task in the current period, if any. */
-export function currentCompletion(state: AppState, task: Task, memberId?: string, d = new Date()) {
+export function currentCompletion(state: AppState, task: Task, memberId?: string, d = clockDate()) {
   const pk = periodKey(task, d)
   return state.completions.find(
     (c) => c.taskId === task.id && c.periodKey === pk && live(c) && (memberId === undefined || c.memberId === memberId),
@@ -103,7 +104,7 @@ export interface TodayItem {
 }
 
 /** Tasks shown to a member right now, grouped by section. */
-export function tasksFor(state: AppState, member: Member, d = new Date()) {
+export function tasksFor(state: AppState, member: Member, d = clockDate()) {
   const routine: TodayItem[] = []
   const chores: TodayItem[] = []
   const homework: TodayItem[] = []
@@ -129,7 +130,7 @@ export function tasksFor(state: AppState, member: Member, d = new Date()) {
       case 'homework':
         if (task.assignees.includes(member.id)) {
           const done = currentCompletion(state, task, member.id, d)
-          if (!done || done.status === 'pending' || done.createdAt > Date.now() - 864e5) homework.push({ task, done })
+          if (!done || done.status === 'pending' || done.createdAt > clockNow() - 864e5) homework.push({ task, done })
         }
         break
       case 'bounty': {
@@ -147,7 +148,7 @@ export function tasksFor(state: AppState, member: Member, d = new Date()) {
 export const HE_DAY_LETTERS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳']
 
 /** Does the task show up on this weekday? (no days set = every day) */
-export const onDay = (task: Task, d = new Date()) => !task.days?.length || task.days.includes(d.getDay())
+export const onDay = (task: Task, d = clockDate()) => !task.days?.length || task.days.includes(d.getDay())
 
 /** "א׳ ד׳" – or '' when it's every day. */
 export const daysLabel = (task: Task) => (task.days?.length && task.days.length < 7 ? [...task.days].sort().map((x) => HE_DAY_LETTERS[x]).join(' ') : '')
@@ -156,7 +157,7 @@ export const daysLabel = (task: Task) => (task.days?.length && task.days.length 
  * What a child can earn this week from their own tasks (not counting open "first one takes it" tasks):
  * daily tasks × the days they show up, weekly and one-off tasks once.
  */
-export function weekPotential(state: AppState, member: Member, d = new Date()) {
+export function weekPotential(state: AppState, member: Member, d = clockDate()) {
   const owners = rotationOwners(state, d)
   let total = 0
   const items: { task: Task; perWeek: number; times: number }[] = []

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { reducer, type Action } from './logic/reducer'
 import type { AppState } from './types'
+import { syncClock } from './lib/clock'
 
 export { MENTOR_POINTS, STUDY_SESSION_POINTS } from './logic/reducer'
 
@@ -38,6 +39,7 @@ export function StoreProvider({ children, fallback }: { children: ReactNode; fal
   const [parentId, setParentId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const rev = useRef(-1)
+  syncClock(state) // test mode can move the app's clock – set it before anything below renders
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {

@@ -9,6 +9,7 @@ import { Shopping } from './Shopping'
 import { KidMoney } from './Wallet'
 import { Schedule, TodayActivities } from './Schedule'
 import { uploadPhoto } from '../browser/photo'
+import { clockNow } from '../lib/clock'
 
 type TabId = 'home' | 'study' | 'week' | 'shop' | 'groceries' | 'family'
 
@@ -326,7 +327,7 @@ function Reminders({ member }: { member: Member }) {
 /** What the parents said about tasks in the last two days: sent back (and why), or approved with a bonus. */
 function ParentNotes({ member, currency }: { member: Member; currency: string }) {
   const { state } = useStore()
-  const since = Date.now() - 2 * 864e5
+  const since = clockNow() - 2 * 864e5
   const notes = state.completions
     .filter((c) => c.memberId === member.id && (c.reviewedAt ?? 0) > since && (c.status === 'rejected' || c.bonus || c.note))
     .sort((a, b) => (b.reviewedAt ?? 0) - (a.reviewedAt ?? 0))

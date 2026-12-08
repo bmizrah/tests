@@ -9,6 +9,7 @@ import { api, useStore } from '../store'
 import { IconPicker } from '../components/IconPicker'
 import { datesOn } from '../lib/family'
 import type { Activity, AgendaItem, Member } from '../types'
+import { clockDate } from '../lib/clock'
 
 // ---------- 💑 the parents' own items (fetched only by a signed-in parent) ----------
 
@@ -38,7 +39,7 @@ function useAgenda(enabled: boolean) {
 type Filter = 'all' | 'us' | string
 
 const he = (d: string, o: Intl.DateTimeFormatOptions) => parseDay(d).toLocaleDateString('he-IL', o)
-const nowHM = () => { const n = new Date(); return `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}` }
+const nowHM = () => { const n = clockDate(); return `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}` }
 
 export function Schedule({ member, parent }: { member: Member; parent: boolean }) {
   const { state, dispatch, parentId } = useStore()
@@ -576,8 +577,8 @@ function Drivers() {
 export function TodayActivities({ member, onOpen }: { member: Member; onOpen: () => void }) {
   const { state } = useStore()
   const today = dayKey()
-  const evening = new Date().getHours() >= 17
-  const now = `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`
+  const evening = clockDate().getHours() >= 17
+  const now = `${String(clockDate().getHours()).padStart(2, '0')}:${String(clockDate().getMinutes()).padStart(2, '0')}`
   const todays = dayActivities(state, today, member.id).filter((o) => !o.cancelled && (!o.activity.time || (o.activity.end ?? o.activity.time) >= now))
   const tomorrow = evening ? dayActivities(state, addDays(today, 1), member.id).filter((o) => !o.cancelled) : []
   if (!todays.length && !tomorrow.length) return null

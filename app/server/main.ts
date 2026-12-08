@@ -10,6 +10,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { createReadStream, existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { syncClock } from '../src/lib/clock'
 import { extname, join, normalize, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
@@ -56,11 +57,13 @@ async function setup() {
 // ---------- state ----------
 
 let state: AppState = migrate(kvGet<AppState>('state') ?? createSeed())
+syncClock(state)
 let rev = kvGet<number>('rev') ?? 0
 const clients = new Set<ServerResponse>()
 
 function commit(next: AppState) {
   state = next
+  syncClock(state)
   rev++
   kvSet('state', state)
   kvSet('rev', rev)
@@ -406,6 +409,8 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
         const snap = kvGet<AppState>('snapshot')
         const { sandbox: _drop, ...current } = state
         void _drop
+        // After jumping ahead in time the test data is "from the future" – it can't become the real data.
+        if (restore === false && state.sandbox.daysAdvanced > 0) return send(res, 400, { error: 'אחרי קפיצה בזמן אפשר רק לחזור למצב שלפני' })
         commit(restore !== false && snap ? migrate(snap) : current)
       } else return send(res, 400, { error: 'פעולה לא תקינה' })
       return send(res, 200, { ok: true })

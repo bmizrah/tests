@@ -4,9 +4,10 @@ import { children, overdueHomework, tasksFor } from '../lib/game'
 import { useStore } from '../store'
 import type { Completion } from '../types'
 import { photoUrl } from '../browser/photo'
+import { clockNow } from '../lib/clock'
 
 /** "לפני 5 דקות", "לפני שעתיים", "אתמול"… */
-export function timeAgo(ms: number, now = Date.now()) {
+export function timeAgo(ms: number, now = clockNow()) {
   const min = Math.max(0, Math.round((now - ms) / 60000))
   if (min < 1) return 'עכשיו'
   if (min < 60) return min === 1 ? 'לפני דקה' : `לפני ${min} דקות`

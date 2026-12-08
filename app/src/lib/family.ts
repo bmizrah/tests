@@ -1,6 +1,7 @@
 import type { AppState } from '../types'
 import { addDays, dayKey, goalProgress, parseDay, weekStart, xpOf } from './game'
 import { dayActivities } from './schedule'
+import { clockNow, clockDate } from './clock'
 
 // ---------- the family tab: dates, announcements, the week together ----------
 
@@ -52,12 +53,12 @@ export function datesOn(state: AppState, date: string): UpcomingDate[] {
 export const daysLeftLabel = (n: number) => (n === 0 ? 'היום!' : n === 1 ? 'מחר' : `עוד ${n} ימים`)
 
 /** Announcements that are still on. */
-export function activeAnnouncements(state: AppState, now = Date.now()) {
+export function activeAnnouncements(state: AppState, now = clockNow()) {
   return (state.announcements ?? []).filter((a) => a.until >= now).sort((a, b) => b.at - a.at)
 }
 
 /** "This week together": what the family did this week, and what's coming next week. */
-export function weekTogether(state: AppState, now = new Date()) {
+export function weekTogether(state: AppState, now = clockDate()) {
   const ws = weekStart(now)
   const start = parseDay(ws).getTime()
   const kids = state.members.filter((m) => m.role !== 'parent')

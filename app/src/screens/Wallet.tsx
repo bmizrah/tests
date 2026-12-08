@@ -8,6 +8,7 @@ import {
 } from '../lib/wallet'
 import { useStore } from '../store'
 import type { Deposit, LedgerEntry, MarketData, Member } from '../types'
+import { clockNow } from '../lib/clock'
 
 const fmtDate = (ms: number) => new Date(ms).toLocaleDateString('he-IL', { day: 'numeric', month: 'long', year: 'numeric' })
 const fmtDay = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
@@ -66,12 +67,12 @@ export function KidMoney({ member }: { member: Member }) {
   const [convertOpen, setConvertOpen] = useState(false)
   const [requestOpen, setRequestOpen] = useState(false)
   // Money requests: open ones, and ones answered in the last 3 days.
-  const requests = (state.moneyRequests ?? []).filter((r) => r.memberId === member.id && (r.status === 'requested' || (r.resolvedAt ?? 0) > Date.now() - 3 * 864e5)).slice(-4)
+  const requests = (state.moneyRequests ?? []).filter((r) => r.memberId === member.id && (r.status === 'requested' || (r.resolvedAt ?? 0) > clockNow() - 3 * 864e5)).slice(-4)
   const [depositOpen, setDepositOpen] = useState(false)
   const [goalOpen, setGoalOpen] = useState(false)
   const [withdrawFrom, setWithdrawFrom] = useState<Deposit | null>(null)
   const history = state.ledger.filter((e) => e.memberId === member.id).slice(-8).reverse()
-  const chartFrom = deposits.length ? Math.min(...deposits.map((d) => d.start)) : Date.now() - 90 * 864e5
+  const chartFrom = deposits.length ? Math.min(...deposits.map((d) => d.start)) : clockNow() - 90 * 864e5
 
   if (!mine) return <Empty>עוד לא הוגדרו לך דמי כיס</Empty>
 
@@ -198,7 +199,7 @@ function DepositCard({ d, market, onWithdraw }: { d: Deposit; market: MarketData
   // Change vs everything that went in: my money still inside + dad's gift once it arrived.
   const basis = Math.max(0, cost) + (due ? gift : 0)
   const change = basis > 0 ? value / basis - 1 : 0
-  const progress = Math.min(1, (Date.now() - d.start) / (d.end - d.start))
+  const progress = Math.min(1, (clockNow() - d.start) / (d.end - d.start))
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-4">
       <div className="flex items-baseline justify-between">
@@ -260,7 +261,7 @@ function DepositSheet({ open, onClose, member, balance }: { open: boolean; onClo
   const [v, setV] = useState('')
   const amount = Math.min(parseAmount(v), max)
   const gift = giftFor(state, member.id, amount)
-  const idx = indexAt(state.market, Date.now())
+  const idx = indexAt(state.market, clockNow())
   return (
     <Sheet open={open} onClose={onClose} title="📈 להשקיע ב-S&P 500">
       {!idx ? <Empty>נתוני הבורסה עוד נטענים – נסו שוב עוד מעט</Empty>
@@ -273,7 +274,7 @@ function DepositSheet({ open, onClose, member, balance }: { open: boolean; onClo
             <div className="grid gap-2 mb-4">
               <div className="rounded-2xl bg-violet-50 border border-violet-200 p-3 text-violet-950 text-sm">
                 {gift > 0
-                  ? <>🎁 אם לא תמשוך עד <b>{fmtDate(addMonths(Date.now(), term))}</b> – אבא יוסיף לך <b>{shekel(gift)}</b>. זה מאבא, לא מהבורסה.</>
+                  ? <>🎁 אם לא תמשוך עד <b>{fmtDate(addMonths(clockNow(), term))}</b> – אבא יוסיף לך <b>{shekel(gift)}</b>. זה מאבא, לא מהבורסה.</>
                   : 'אבא כבר הבטיח את כל המתנה שלו על השקעות קודמות – על ההשקעה הזאת אין מתנה, אבל היא עדיין צמודה למדד.'}
               </div>
               <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 text-sm text-slate-700">

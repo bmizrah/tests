@@ -7,6 +7,7 @@
  */
 import type { AppState, Deposit, MarketData } from '../types'
 import { indexAt } from './market'
+import { clockNow, clockDate } from './clock'
 
 const DAY = 864e5
 export const round2 = (n: number) => Math.round(n * 100) / 100
@@ -14,7 +15,7 @@ export const shekel = (n: number) => `₪${round2(n).toLocaleString('he-IL', { m
 /** "+3.4%" / "−3.4%", isolated left-to-right so the sign stays in front inside Hebrew text. */
 export const pct = (x: number) => `\u2066${x >= 0 ? '+' : '−'}${Math.abs(Math.round(x * 1000) / 10)}%\u2069`
 
-export const monthKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+export const monthKey = (d = clockDate()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 const HE_MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר']
 export const hebrewMonth = (key: string) => HE_MONTHS[Number(key.slice(5, 7)) - 1] ?? key
 
@@ -26,8 +27,8 @@ export function addMonths(ms: number, months: number): number {
   return d.getTime()
 }
 
-export const daysLeft = (d: Deposit, now = Date.now()) => Math.max(0, Math.ceil((d.end - now) / DAY))
-export const giftDue = (d: Deposit, now = Date.now()) => now >= d.end
+export const daysLeft = (d: Deposit, now = clockNow()) => Math.max(0, Math.ceil((d.end - now) / DAY))
+export const giftDue = (d: Deposit, now = clockNow()) => now >= d.end
 
 const unitsOut = (d: Deposit, before = Infinity) => d.withdrawals.reduce((s, w) => (w.at < before ? s + w.units : s), 0)
 
@@ -35,7 +36,7 @@ const unitsOut = (d: Deposit, before = Infinity) => d.withdrawals.reduce((s, w) 
 export const giftAmount = (d: Deposit) => round2(d.gift * Math.max(0, d.units - unitsOut(d, d.end)) / d.units)
 
 /** Index units the deposit holds at `now` – including the gift once it arrived (bought at the gift date's close). */
-export function unitsHeld(d: Deposit, m: MarketData | undefined, now = Date.now()): number {
+export function unitsHeld(d: Deposit, m: MarketData | undefined, now = clockNow()): number {
   let u = d.units - unitsOut(d)
   if (giftDue(d, now)) {
     const g = giftAmount(d)
@@ -46,7 +47,7 @@ export function unitsHeld(d: Deposit, m: MarketData | undefined, now = Date.now(
 }
 
 /** ₪ value today. */
-export function depositValue(d: Deposit, m: MarketData | undefined, now = Date.now()): number {
+export function depositValue(d: Deposit, m: MarketData | undefined, now = clockNow()): number {
   const idx = indexAt(m, now) ?? d.startIndex
   return round2(unitsHeld(d, m, now) * idx)
 }
@@ -57,7 +58,7 @@ export const withdrawn = (d: Deposit) => round2(d.withdrawals.reduce((s, w) => s
  * Where the money came from – the lesson: what I put in, what the stock market did, what dad added.
  * value = principal − withdrawn + market + gift
  */
-export function breakdown(ds: Deposit[], m: MarketData | undefined, now = Date.now()) {
+export function breakdown(ds: Deposit[], m: MarketData | undefined, now = clockNow()) {
   let principal = 0, out = 0, value = 0, gift = 0, giftPending = 0
   for (const d of ds) {
     principal += d.principal
@@ -79,7 +80,7 @@ export function breakdown(ds: Deposit[], m: MarketData | undefined, now = Date.n
  * "What happens if I take X out now?" – shown before withdrawing.
  * Before the gift date, the gift shrinks in proportion to the units sold.
  */
-export function whatIfWithdraw(d: Deposit, amount: number, m: MarketData | undefined, now = Date.now()) {
+export function whatIfWithdraw(d: Deposit, amount: number, m: MarketData | undefined, now = clockNow()) {
   const idx = indexAt(m, now) ?? d.startIndex
   const value = depositValue(d, m, now)
   const units = Math.min(unitsHeld(d, m, now), amount / idx)
@@ -92,7 +93,7 @@ export function whatIfWithdraw(d: Deposit, amount: number, m: MarketData | undef
 }
 
 /** Dad's gift for a new deposit of `amount`: as much as deposited, within what's left of his cap. */
-export function giftFor(s: AppState, memberId: string, amount: number, now = Date.now()) {
+export function giftFor(s: AppState, memberId: string, amount: number, now = clockNow()) {
   const pending = openDeposits(s, memberId).filter((d) => !giftDue(d, now)).reduce((sum, d) => sum + d.gift, 0)
   return round2(Math.max(0, Math.min(amount, s.settings.wallet.giftCap - pending)))
 }
@@ -136,7 +137,7 @@ export function monthSummary(s: AppState, memberId: string, month = monthKey()) 
   const allowance = sum('allowance')
   const converted = sum('convert')
   const adjusted = sum('adjust')
-  const gifts = round2(s.deposits.reduce((t, d) => (d.memberId === memberId && inMonth(d.end) && d.end <= Date.now() ? t + giftAmount(d) : t), 0))
+  const gifts = round2(s.deposits.reduce((t, d) => (d.memberId === memberId && inMonth(d.end) && d.end <= clockNow() ? t + giftAmount(d) : t), 0))
   const extrasList = (s.extras ?? []).filter((x) => x.memberId === memberId && inMonth(x.at))
   const extras = round2(extrasList.reduce((t, x) => t + x.amount, 0))
   const paidOut = round2(-sum('payout'))

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Avatar, Sheet, Toast, btnPrimary, inputCls } from './components/ui'
-import { coinsOf, levelInfo, xpOf } from './lib/game'
+import { coinsOf, dayKey, hebrewDay, levelInfo, xpOf } from './lib/game'
+import { clockDate } from './lib/clock'
 import { ChildApp } from './screens/ChildApp'
 import { ParentApp } from './screens/ParentApp'
 import { StoreProvider, api, useStore } from './store'
@@ -139,7 +140,9 @@ function Shell() {
       <Toast text={error} />
       {state.sandbox && (
         <div className="sticky top-0 z-20 bg-amber-400 text-amber-950 text-center text-sm font-semibold py-1.5 px-3">
-          🧪 מצב ניסיון – בסוף הכול יכול לחזור לאיך שהיה
+          🧪 מצב ניסיון{state.sandbox.daysAdvanced > 0
+            ? ` · ⏩ ${hebrewDay(dayKey())}, ${clockDate().toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}`
+            : ' – בסוף הכול יכול לחזור לאיך שהיה'}
         </div>
       )}
       {!member || locked ? <Picker onPick={setWho} />
