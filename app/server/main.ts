@@ -296,7 +296,7 @@ function handleAction(res: ServerResponse, session: Session, action: Action) {
   if (requiresParent(action) && !session.parentId) return send(res, 403, { error: 'צריך אישור הורה (PIN)' })
   // Parent actions are recorded under the parent who is actually signed in.
   if (action.type === 'shopCheckout') action.memberId = session.parentId!
-  if (action.type === 'payAllowance' || action.type === 'payout') action.by = session.parentId!
+  if (action.type === 'payAllowance' || action.type === 'payout' || action.type === 'nudge') action.by = session.parentId!
   try {
     const next = reducer(state, action)
     if (next !== state) commit(next)

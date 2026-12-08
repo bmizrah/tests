@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Avatar, Empty, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
-import { children, tasksFor } from '../lib/game'
+import { children, overdueHomework, tasksFor } from '../lib/game'
 import { useStore } from '../store'
-import type { Completion, Member } from '../types'
+import type { Completion } from '../types'
 
 /** "לפני 5 דקות", "לפני שעתיים", "אתמול"… */
 export function timeAgo(ms: number, now = Date.now()) {
@@ -138,36 +138,93 @@ function PraiseSheet({ c, name, cur, onClose, onSend }: { c: Completion; name: s
   )
 }
 
-/** Who did what today – so the tab is useful even when there's nothing to approve. */
+/** Who did what today – tap a child to see the details and send a reminder. */
 function TodaySummary() {
-  const { state } = useStore()
+  const { state, dispatch } = useStore()
   const kids = children(state)
-  const row = (k: Member) => {
-    const l = tasksFor(state, k)
-    const routineDone = l.routine.filter((i) => i.done).length
-    const choresDone = l.chores.filter((i) => i.done).length
-    const hwOpen = l.homework.filter((i) => !i.done).length
-    const started = routineDone + choresDone > 0
-    return { k, l, routineDone, choresDone, hwOpen, started }
-  }
-  const rows = kids.map(row)
+  const overdue = overdueHomework(state)
+  const [open, setOpen] = useState<string | null>(null)
+  const [sent, setSent] = useState<string | null>(null)
+  const bounties = state.tasks.filter((t) => t.active && !t.hidden && t.kind === 'bounty')
+
   return (
-    <Section title="📊 היום בבית">
+    <Section title="📊 היום בבית" aside="לוחצים על ילד לפירוט">
       <div className="grid gap-2">
-        {rows.map(({ k, l, routineDone, choresDone, hwOpen, started }) => (
-          <div key={k.id} className="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3">
-            <Avatar member={k} size="sm" />
-            <div className="flex-1 min-w-0">
-              <div className="font-semibold">{k.name}{!started && (l.routine.length + l.chores.length > 0) && <span className="text-xs text-amber-700 font-normal"> · עוד לא התחיל/ה</span>}</div>
-              <div className="text-xs text-slate-500 flex flex-wrap gap-x-3">
-                <span>שגרה {routineDone}/{l.routine.length}</span>
-                <span>תורנויות {choresDone}/{l.chores.length}</span>
-                {hwOpen > 0 && <span>📚 {hwOpen} פתוחות</span>}
-              </div>
+        {kids.map((k) => {
+          const l = tasksFor(state, k)
+          const routineDone = l.routine.filter((i) => i.done).length
+          const choresDone = l.chores.filter((i) => i.done).length
+          const late = overdue.filter((o) => o.memberId === k.id)
+          const hwOpen = l.homework.filter((i) => !i.done)
+          const total = l.routine.length + l.chores.length
+          const done = routineDone + choresDone
+          const todo = [...l.routine, ...l.chores].filter((i) => !i.done).map((i) => i.task.title)
+          const lateTitles = late.map((o) => o.task.title)
+          const isOpen = open === k.id
+          const myBounties = bounties.filter((t) => t.assignees.length === 0 || t.assignees.includes(k.id))
+          const remind = () => {
+            const parts = [
+              todo.length ? `עוד לא עשית: ${todo.join(', ')}` : '',
+              lateTitles.length ? `עבר התאריך: ${lateTitles.join(', ')}` : '',
+            ].filter(Boolean)
+            dispatch({ type: 'nudge', memberId: k.id, text: parts.join(' · '), by: '' })
+            setSent(k.id)
+            setTimeout(() => setSent(null), 2500)
+          }
+          const line = (title: string, state: 'done' | 'pending' | 'todo' | 'late', extra?: string) => (
+            <div key={title + state} className={`flex items-center gap-2 text-sm ${state === 'late' ? 'text-rose-700' : ''}`}>
+              <span className="w-5 text-center">{state === 'done' ? '✅' : state === 'pending' ? '⏳' : state === 'late' ? '⏰' : '⚪'}</span>
+              <span className={state === 'done' ? 'text-slate-400 line-through' : ''}>{title}</span>
+              {extra && <span className="text-xs text-slate-400">{extra}</span>}
             </div>
-            {l.routine.length + l.chores.length > 0 && routineDone + choresDone === l.routine.length + l.chores.length && <span className="text-lg">🏆</span>}
-          </div>
-        ))}
+          )
+          const itemState = (i: { done?: { status: string } }) => (!i.done ? 'todo' : i.done.status === 'pending' ? 'pending' : 'done')
+          return (
+            <div key={k.id} className={`bg-white rounded-2xl border ${late.length ? 'border-rose-300' : 'border-slate-200'}`}>
+              <button onClick={() => setOpen(isOpen ? null : k.id)} className="w-full p-3 flex items-center gap-3 text-right">
+                <Avatar member={k} size="sm" />
+                <div className="flex-1 min-w-0">
+                  <div className="font-semibold">
+                    {k.name}
+                    {done === 0 && total > 0 && <span className="text-xs text-amber-700 font-normal"> · עוד לא התחיל/ה</span>}
+                    {total > 0 && done === total && <span className="text-xs text-emerald-700 font-normal"> · סיים/ה הכול 🏆</span>}
+                  </div>
+                  <div className="text-xs text-slate-500 flex flex-wrap gap-x-3">
+                    <span>שגרה {routineDone}/{l.routine.length}</span>
+                    <span>תורנויות {choresDone}/{l.chores.length}</span>
+                    {hwOpen.length > 0 && <span>📚 {hwOpen.length} פתוחות</span>}
+                    {late.length > 0 && <span className="text-rose-600 font-semibold">⏰ {late.length} עבר התאריך</span>}
+                  </div>
+                </div>
+                <span className="text-slate-400">{isOpen ? '▲' : '▼'}</span>
+              </button>
+              {isOpen && (
+                <div className="px-3 pb-3 grid gap-3 border-t border-slate-100 pt-3">
+                  {l.routine.length > 0 && <div><div className="text-xs font-semibold text-slate-500 mb-1">שגרה</div>{l.routine.map((i) => line(i.task.title, itemState(i)))}</div>}
+                  {l.chores.length > 0 && <div><div className="text-xs font-semibold text-slate-500 mb-1">תורנויות</div>{l.chores.map((i) => line(i.task.title, itemState(i), i.task.recurrence === 'weekly' ? 'השבוע' : undefined))}</div>}
+                  {(hwOpen.length > 0 || late.length > 0) && (
+                    <div><div className="text-xs font-semibold text-slate-500 mb-1">לימודים</div>
+                      {late.map((o) => line(o.task.title, 'late', `עבר התאריך לפני ${o.days === 1 ? 'יום' : `${o.days} ימים`}`))}
+                      {hwOpen.filter((i) => !late.some((o) => o.task.id === i.task.id)).map((i) => line(i.task.title, 'todo', i.task.dueDate ? `עד ${i.task.dueDate.slice(8, 10)}/${i.task.dueDate.slice(5, 7)}` : undefined))}
+                    </div>
+                  )}
+                  {myBounties.length > 0 && (
+                    <div><div className="text-xs font-semibold text-slate-500 mb-1">🎯 משימות פתוחות שאפשר לקחת</div>
+                      {myBounties.map((t) => <div key={t.id} className="text-sm text-slate-600">· {t.title} (+{t.pointsFor?.[k.id] ?? t.points})</div>)}
+                    </div>
+                  )}
+                  {total === 0 && hwOpen.length === 0 && late.length === 0 && <div className="text-sm text-slate-500">אין משימות היום</div>}
+                  {(todo.length > 0 || late.length > 0) && (
+                    <button onClick={remind} disabled={sent === k.id}
+                      className="rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 font-semibold py-2 disabled:opacity-60">
+                      {sent === k.id ? '✓ התזכורת נשלחה' : `🔔 לתזכר את ${k.name}`}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })}
       </div>
     </Section>
   )

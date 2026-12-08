@@ -75,6 +75,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
       <main className="max-w-xl mx-auto px-4 pt-5">
         {tab === 'home' && (
           <>
+            <Reminders member={member} />
             <ParentNotes member={member} currency={cur} />
             {teen && <WeekBanner member={member} />}
             <Section title="השגרה שלי" aside={`${lists.routine.filter((i) => i.done).length}/${lists.routine.length}`}>
@@ -267,6 +268,24 @@ function Shop({ member, coins, onBuy }: { member: Member; coins: number; onBuy: 
         </Section>
       )}
     </>
+  )
+}
+
+/** 🔔 Reminders a parent sent – stay until the child taps "got it". */
+function Reminders({ member }: { member: Member }) {
+  const { state, dispatch } = useStore()
+  const list = (state.nudges ?? []).filter((n) => n.memberId === member.id && !n.seenAt).slice(-3)
+  if (!list.length) return null
+  return (
+    <div className="grid gap-2 mb-5">
+      {list.map((n) => (
+        <div key={n.id} className="rounded-2xl bg-indigo-50 border border-indigo-200 p-3 text-sm text-indigo-950 flex items-start gap-2">
+          <span className="text-xl">🔔</span>
+          <div className="flex-1"><b>תזכורת מ{state.members.find((m) => m.id === n.by)?.name ?? 'ההורים'}:</b> {n.text}</div>
+          <button onClick={() => dispatch({ type: 'nudgeSeen', id: n.id })} className="shrink-0 rounded-xl bg-indigo-600 text-white text-xs font-semibold px-3 py-1.5">הבנתי 👍</button>
+        </div>
+      ))}
+    </div>
   )
 }
 

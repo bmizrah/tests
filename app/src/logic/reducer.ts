@@ -49,6 +49,9 @@ export type Action =
   | { type: 'deposit'; memberId: string; amount: number }
   | { type: 'depositWithdraw'; depositId: string; amount: number }
   | { type: 'setSavingsGoal'; memberId: string; name: string; amount: number }
+  // reminders
+  | { type: 'nudge'; memberId: string; text: string; by: string }
+  | { type: 'nudgeSeen'; id: string }
   // testing
   | { type: 'resetActivity' }
   | { type: 'timeTravel'; days: number }
@@ -57,7 +60,7 @@ export type Action =
 export const PARENT_ONLY: ReadonlySet<Action['type']> = new Set([
   'review', 'archiveTask', 'grant', 'cancelPurchase', 'setGoal', 'reset', 'shopToggleCart', 'shopCheckout',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings', 'payAllowance', 'payout',
-  'resetActivity', 'timeTravel',
+  'resetActivity', 'timeTravel', 'nudge',
 ])
 
 /** Every action type – the server rejects anything else. */
@@ -65,7 +68,7 @@ export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>
   'complete', 'undo', 'mentor', 'review', 'addTask', 'archiveTask', 'addTest', 'buy', 'grant', 'cancelPurchase',
   'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
-  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal',
+  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen',
   'resetActivity', 'timeTravel',
 ])
 
@@ -329,6 +332,14 @@ export function reducer(state: AppState, a: Action): AppState {
         ledger: [...state.ledger, entry({ memberId: d.memberId, kind: 'withdraw', amount, depositId: d.id })],
       }
     }
+    case 'nudge': {
+      const text = String(a.text ?? '').trim().slice(0, 300)
+      if (!text || !state.members.some((m) => m.id === a.memberId)) return state
+      const n = { id: uid(), memberId: a.memberId, text, by: a.by, at: Date.now() }
+      return { ...state, nudges: [...(state.nudges ?? []), n].slice(-100) }
+    }
+    case 'nudgeSeen':
+      return { ...state, nudges: (state.nudges ?? []).map((n) => (n.id === a.id && !n.seenAt ? { ...n, seenAt: Date.now() } : n)) }
     case 'setSavingsGoal': {
       const name = String(a.name ?? '').trim().slice(0, 40)
       const amount = money(a.amount)

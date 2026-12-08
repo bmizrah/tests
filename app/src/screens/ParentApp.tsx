@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Avatar, BottomNav, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
-import { children, rotationOwner } from '../lib/game'
+import { children, overdueHomework, rotationOwner } from '../lib/game'
 import { useStore } from '../store'
 import type { Member, Task, TaskKind } from '../types'
 import { Family } from './Family'
@@ -101,6 +101,16 @@ function Tasks({ member }: { member: Member }) {
   })
   const [confirmDel, setConfirmDel] = useState<string | null>(null)
   const hiddenCount = active.filter((t) => t.hidden).length
+  // Homework whose date passed and that wasn't marked done.
+  const overdue = overdueHomework(state)
+  const lateDays = new Map(overdue.map((o) => [o.task.id, o.days]))
+  const [reminded, setReminded] = useState<Set<string>>(new Set())
+  const remind = (taskIds: string[]) => {
+    const byKid = new Map<string, string[]>()
+    for (const o of overdue) if (taskIds.includes(o.task.id)) byKid.set(o.memberId, [...(byKid.get(o.memberId) ?? []), o.task.title])
+    for (const [memberId, titles] of byKid) dispatch({ type: 'nudge', memberId, text: `עבר התאריך ועוד לא סימנת שסיימת: ${titles.join(', ')}`, by: '' })
+    setReminded(new Set([...reminded, ...taskIds]))
+  }
 
   return (
     <>
@@ -115,6 +125,21 @@ function Tasks({ member }: { member: Member }) {
             onClick={() => duplicates.forEach((t) => dispatch({ type: 'archiveTask', taskId: t.id }))}>🧹 להסיר כפולות</button>
         </div>
       )}
+      {overdue.length > 0 && (
+        <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 mb-4">
+          <div className="text-sm text-rose-900 mb-2">⏰ {overdue.length === 1 ? 'משימת לימודים אחת שעבר לה התאריך ולא סומנה כגמורה.' : `${overdue.length} משימות לימודים שעבר להן התאריך ולא סומנו כגמורות.`}</div>
+          <div className="flex gap-2">
+            <button className="flex-1 rounded-xl bg-white border border-rose-200 text-rose-800 font-semibold px-3 py-2 text-sm disabled:opacity-60"
+              disabled={overdue.every((o) => reminded.has(o.task.id))} onClick={() => remind(overdue.map((o) => o.task.id))}>
+              {overdue.every((o) => reminded.has(o.task.id)) ? '✓ נשלחה תזכורת' : '🔔 לתזכר את הילדים'}
+            </button>
+            <button className="flex-1 rounded-xl bg-rose-600 text-white font-semibold px-3 py-2 text-sm"
+              onClick={() => { if (confirm('למחוק את כל משימות הלימודים שעבר להן התאריך?')) overdue.forEach((o) => dispatch({ type: 'archiveTask', taskId: o.task.id })) }}>
+              🗑️ למחוק את כולן
+            </button>
+          </div>
+        </div>
+      )}
       <p className="text-xs text-slate-400 -mt-3 mb-4 px-1">
         לוחצים על משימה כדי לערוך אותה. 👁️ = הילדים רואים אותה, 🙈 = מוסתרת מהילדים (נשארת כאן ואפשר להחזיר).
         {hiddenCount > 0 && ` כרגע ${hiddenCount} מוסתרות.`}
@@ -123,14 +148,15 @@ function Tasks({ member }: { member: Member }) {
         <Section key={k} title={KIND_LABEL[k]}>
           <div className="grid gap-2">
             {list.map((t) => (
-              <div key={t.id} className={`rounded-2xl border p-3 flex items-center gap-2 overflow-hidden ${t.hidden ? 'bg-slate-50 border-dashed border-slate-300' : 'bg-white border-slate-200'}`}>
+              <div key={t.id} className={`rounded-2xl border p-3 flex items-center gap-2 overflow-hidden ${t.hidden ? 'bg-slate-50 border-dashed border-slate-300' : lateDays.has(t.id) ? 'bg-rose-50 border-rose-300' : 'bg-white border-slate-200'}`}>
                 <button onClick={() => setEditing(t)} className={`flex-1 min-w-0 overflow-hidden flex items-center gap-3 text-right ${t.hidden ? 'opacity-50' : ''}`}>
                   <span className="text-2xl">{t.icon}</span>
                   <span className="flex-1 min-w-0">
                     <span className="block font-semibold">{t.title} <span className="text-sm font-normal text-slate-500">{pointsLabel(t)}</span></span>
                     <span className="block text-xs text-slate-500 truncate">
-                      {t.hidden ? 'מוסתרת מהילדים · ' : ''}{who(t)}{t.recurrence === 'daily' ? ' · יומי' : t.recurrence === 'weekly' ? ' · שבועי' : ''}{t.needsApproval ? ' · באישור' : ''}{t.dueDate ? ` · עד ${t.dueDate}` : ''}
+                      {t.hidden ? 'מוסתרת מהילדים · ' : ''}{who(t)}{t.recurrence === 'daily' ? ' · יומי' : t.recurrence === 'weekly' ? ' · שבועי' : ''}{t.needsApproval ? ' · באישור' : ''}{t.dueDate && !lateDays.has(t.id) ? ` · עד ${t.dueDate.slice(8, 10)}/${t.dueDate.slice(5, 7)}` : ''}
                     </span>
+                    {lateDays.has(t.id) && <span className="block text-xs text-rose-700 font-semibold">⏰ עבר התאריך ({t.dueDate!.slice(8, 10)}/{t.dueDate!.slice(5, 7)}) – לפני {lateDays.get(t.id) === 1 ? 'יום' : `${lateDays.get(t.id)} ימים`}</span>}
                   </span>
                 </button>
                 {confirmDel === t.id ? (
@@ -141,6 +167,10 @@ function Tasks({ member }: { member: Member }) {
                   </div>
                 ) : (
                   <div className="flex gap-1 shrink-0">
+                    {lateDays.has(t.id) && (
+                      <button onClick={() => remind([t.id])} disabled={reminded.has(t.id)}
+                        className="w-10 h-10 rounded-xl bg-indigo-50 text-lg disabled:opacity-40" aria-label="לתזכר" title="לתזכר">🔔</button>
+                    )}
                     {t.kind !== 'homework' && (
                       <button onClick={() => dispatch({ type: 'updateTask', taskId: t.id, patch: { hidden: !t.hidden } })}
                         className={`w-10 h-10 rounded-xl text-lg ${t.hidden ? 'bg-slate-200' : 'bg-emerald-50'}`}

@@ -159,6 +159,17 @@ export interface Deposit {
   closedAt?: number
 }
 
+/** A reminder a parent sent to a child ("🔔 you still haven't…"). Shown until the child taps "got it". */
+export interface Nudge {
+  id: string
+  memberId: string
+  text: string
+  /** Parent who sent it. */
+  by: string
+  at: number
+  seenAt?: number
+}
+
 /** A savings goal the child picked, e.g. AirPods. */
 export interface SavingsGoal {
   name: string
@@ -259,6 +270,7 @@ export interface AppState {
   deposits: Deposit[]
   /** Per child. */
   savingsGoals?: Record<string, SavingsGoal>
+  nudges?: Nudge[]
   /** Kept up to date by the server (FRED). */
   market?: MarketData
   /** Set while the family is in test mode – the server keeps a snapshot to return to. */

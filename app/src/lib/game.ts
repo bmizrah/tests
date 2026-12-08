@@ -132,6 +132,18 @@ export function tasksFor(state: AppState, member: Member, d = new Date()) {
   return { routine, chores, homework, bounties }
 }
 
+/** Homework whose due date passed and that the child hasn't marked as done. */
+export function overdueHomework(state: AppState, today = dayKey()) {
+  const out: { task: Task; memberId: string; days: number }[] = []
+  for (const task of state.tasks) {
+    if (!task.active || task.kind !== 'homework' || !task.dueDate || task.dueDate >= today) continue
+    for (const memberId of task.assignees) {
+      if (!currentCompletion(state, task, memberId)) out.push({ task, memberId, days: -daysUntil(task.dueDate, today) })
+    }
+  }
+  return out
+}
+
 /** Points this child gets for the task (per-child override for age-adjusted tasks). */
 export const taskPoints = (task: Task, memberId: string) => task.pointsFor?.[memberId] ?? task.points
 
