@@ -56,6 +56,11 @@ export interface Completion {
   points: number
   status: CompletionStatus
   createdAt: number
+  /** Parent's words to the child when reviewing (why it came back / well done). */
+  note?: string
+  /** Extra coins the parent added on approval (already included in `points`). */
+  bonus?: number
+  reviewedAt?: number
 }
 
 export interface Reward {

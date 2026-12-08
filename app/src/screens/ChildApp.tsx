@@ -75,6 +75,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
       <main className="max-w-xl mx-auto px-4 pt-5">
         {tab === 'home' && (
           <>
+            <ParentNotes member={member} currency={cur} />
             {teen && <WeekBanner member={member} />}
             <Section title="השגרה שלי" aside={`${lists.routine.filter((i) => i.done).length}/${lists.routine.length}`}>
               <div className="grid gap-2">{lists.routine.length ? lists.routine.map(card) : <Empty>אין משימות שגרה</Empty>}</div>
@@ -266,5 +267,29 @@ function Shop({ member, coins, onBuy }: { member: Member; coins: number; onBuy: 
         </Section>
       )}
     </>
+  )
+}
+
+/** What the parents said about tasks in the last two days: sent back (and why), or approved with a bonus. */
+function ParentNotes({ member, currency }: { member: Member; currency: string }) {
+  const { state } = useStore()
+  const since = Date.now() - 2 * 864e5
+  const notes = state.completions
+    .filter((c) => c.memberId === member.id && (c.reviewedAt ?? 0) > since && (c.status === 'rejected' || c.bonus || c.note))
+    .sort((a, b) => (b.reviewedAt ?? 0) - (a.reviewedAt ?? 0))
+    .slice(0, 4)
+  if (!notes.length) return null
+  return (
+    <div className="grid gap-2 mb-5">
+      {notes.map((c) => c.status === 'rejected' ? (
+        <div key={c.id} className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-950">
+          ↩️ <b>{c.title}</b> חזר אליך{c.note ? <>: "{c.note}"</> : ' – צריך לעשות שוב'}
+        </div>
+      ) : (
+        <div key={c.id} className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-950">
+          ⭐ <b>{c.title}</b>{c.bonus ? <> – קיבלת בונוס <b>+{c.bonus} {currency}</b></> : ''}{c.note ? <>: "{c.note}"</> : ''}
+        </div>
+      ))}
+    </div>
   )
 }

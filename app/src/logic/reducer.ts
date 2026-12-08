@@ -22,7 +22,7 @@ export type Action =
   | { type: 'complete'; taskId: string; memberId: string }
   | { type: 'undo'; completionId: string }
   | { type: 'mentor'; teenId: string; kidId: string; note: string }
-  | { type: 'review'; completionId: string; approve: boolean }
+  | { type: 'review'; completionId: string; approve: boolean; note?: string; bonus?: number }
   | { type: 'addTask'; task: Omit<Task, 'id' | 'active' | 'createdAt'> }
   | { type: 'archiveTask'; taskId: string }
   | { type: 'addTest'; memberId: string; subject: string; date: string }
@@ -138,13 +138,17 @@ export function reducer(state: AppState, a: Action): AppState {
       }
       return { ...state, completions: [...state.completions, c] }
     }
-    case 'review':
+    case 'review': {
+      // Optional: a note for the child (why it came back / well done) and, on approval, a bonus on top.
+      const note = typeof a.note === 'string' && a.note.trim() ? a.note.trim().slice(0, 100) : undefined
+      const bonus = a.approve && typeof a.bonus === 'number' && a.bonus > 0 ? Math.min(100, Math.floor(a.bonus)) : 0
       return {
         ...state,
-        completions: state.completions.map((c) =>
-          c.id === a.completionId ? { ...c, status: a.approve ? 'approved' : 'rejected' } : c,
-        ),
+        completions: state.completions.map((c) => (c.id === a.completionId && c.status === 'pending'
+          ? { ...c, status: a.approve ? 'approved' : 'rejected', points: c.points + bonus, note, bonus: bonus || undefined, reviewedAt: Date.now() }
+          : c)),
       }
+    }
     case 'addTask':
       return { ...state, tasks: [...state.tasks, { ...a.task, id: uid(), active: true, createdAt: Date.now() }] }
     case 'archiveTask':

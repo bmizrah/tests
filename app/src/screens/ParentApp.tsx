@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Avatar, BottomNav, Empty, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
+import { Avatar, BottomNav, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
 import { children, rotationOwner } from '../lib/game'
 import { useStore } from '../store'
 import type { Member, Task, TaskKind } from '../types'
@@ -9,6 +9,7 @@ import { Settings } from './Settings'
 import { Shopping } from './Shopping'
 import { Testing } from './Testing'
 import { ParentWallets } from './Wallet'
+import { Approvals } from './Approvals'
 
 type TabId = 'approve' | 'tasks' | 'wallets' | 'groceries' | 'family'
 
@@ -56,57 +57,6 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
         { id: 'family', label: 'משפחה', icon: '🏠' },
       ]} />
     </div>
-  )
-}
-
-function Approvals() {
-  const { state, dispatch } = useStore()
-  const byId = (id: string) => state.members.find((m) => m.id === id)!
-  const pending = state.completions.filter((c) => c.status === 'pending')
-  const requests = state.purchases.filter((p) => p.status === 'requested')
-  const cur = state.settings.currencyName
-
-  return (
-    <>
-      <Section title="משימות לאישור" aside={pending.length || undefined}>
-        <div className="grid gap-2">
-          {pending.length === 0 && <Empty>אין מה לאשר כרגע ☕</Empty>}
-          {pending.map((c) => {
-            const m = byId(c.memberId)
-            const partner = c.partnerId ? byId(c.partnerId) : undefined
-            return (
-              <div key={c.id} className="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3">
-                <Avatar member={m} />
-                <div className="flex-1 min-w-0">
-                  <div className="font-semibold">{c.title}</div>
-                  <div className="text-sm text-slate-500">
-                    {m.name}{partner && ` ← עזר ל${partner.name}`} · +{c.points} {cur}
-                  </div>
-                </div>
-                <button onClick={() => dispatch({ type: 'review', completionId: c.id, approve: false })} className="w-10 h-10 rounded-full bg-slate-100" aria-label="דחייה">✕</button>
-                <button onClick={() => dispatch({ type: 'review', completionId: c.id, approve: true })} className="w-10 h-10 rounded-full bg-emerald-500 text-white" aria-label="אישור">✓</button>
-              </div>
-            )
-          })}
-        </div>
-      </Section>
-      <Section title="פרסים לחלוקה" aside={requests.length || undefined}>
-        <div className="grid gap-2">
-          {requests.length === 0 && <Empty>אין בקשות פתוחות</Empty>}
-          {requests.map((p) => (
-            <div key={p.id} className="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3">
-              <Avatar member={byId(p.memberId)} />
-              <div className="flex-1">
-                <div className="font-semibold">{p.title}</div>
-                <div className="text-sm text-slate-500">{byId(p.memberId).name} · {p.cost} {cur}</div>
-              </div>
-              <button onClick={() => dispatch({ type: 'cancelPurchase', purchaseId: p.id })} className="text-sm text-slate-500 px-2">החזר</button>
-              <button onClick={() => dispatch({ type: 'grant', purchaseId: p.id })} className="rounded-full bg-amber-400 px-3 py-2 text-sm font-semibold">ניתן 🎁</button>
-            </div>
-          ))}
-        </div>
-      </Section>
-    </>
   )
 }
 
