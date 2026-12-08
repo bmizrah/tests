@@ -24,6 +24,7 @@ import {
   type Session,
 } from './auth'
 import { DATA_DIR, kvGet, kvSet } from './db'
+import { backupWhere, listBackups, makeBackup, readBackup, scheduleBackups } from './backup'
 import { PHOTO_ID } from '../src/lib/photoId'
 import { catalogStatus, dealsFor, scheduleCatalogSync, searchProducts, syncCatalog, toDeal } from './shufersal'
 
@@ -352,6 +353,25 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
       if (!Array.isArray(c)) return send(res, 400, { error: 'פעולה לא תקינה' })
       return send(res, 200, { count: storeCoupons(c) })
     }
+    case 'GET /api/backups':
+      if (!session.parentId) return send(res, 403, { error: 'רק הורה' })
+      return send(res, 200, { ...backupWhere(), list: listBackups() })
+    case 'POST /api/backups': {
+      if (!session.parentId) return send(res, 403, { error: 'רק הורה' })
+      const { action, name } = await readJson(req)
+      if (action === 'now') return send(res, 200, { made: makeBackup('manual'), list: listBackups() })
+      if (action === 'restore' && typeof name === 'string') {
+        const b = readBackup(name)
+        if (!b) return send(res, 404, { error: 'הגיבוי לא נמצא' })
+        makeBackup('before') // so a wrong restore can be undone
+        if (b.kv.agenda) kvSet('agenda', b.kv.agenda)
+        if (b.kv.coupons) kvSet('coupons', b.kv.coupons)
+        commit({ ...migrate(b.kv.state as AppState), sandbox: state.sandbox })
+        console.log(`[backup] שוחזר מ-${name}`)
+        return send(res, 200, { ok: true, list: listBackups() })
+      }
+      return send(res, 400, { error: 'פעולה לא תקינה' })
+    }
     case 'GET /api/agenda':
       if (!session.parentId) return send(res, 403, { error: 'רק הורה' })
       return send(res, 200, { items: agenda() })
@@ -444,6 +464,7 @@ function start() {
     console.log(`\n🏡 הבית שלנו פועל: http://localhost:${PORT}\n`)
     scheduleCatalogSync()
     void syncMarket()
+    scheduleBackups()
     cleanPhotos()
     setInterval(cleanPhotos, 6 * 3600_000).unref()
     autoAllowance()

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Avatar, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
 import { children } from '../lib/game'
 import { api, useStore } from '../store'
@@ -86,6 +86,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
         </div>
       </Section>
       {editReward && <RewardForm reward={editReward} currency={currency} onClose={() => setEditReward(null)} />}
+      <Backups />
       <div className="mt-6 pt-4 border-t border-slate-200"><Testing /></div>
     </Sheet>
   )
@@ -183,6 +184,65 @@ function ChangePin() {
             <button className={btnGhost} onClick={() => setOpen(false)}>ביטול</button>
           </div>
         </div>
+      )}
+    </Section>
+  )
+}
+
+interface BackupInfo { name: string; at: number; size: number; cloud: boolean; reason: string }
+
+/** 💾 Daily backups of the family data – where they are, "back up now", and restore. */
+function Backups() {
+  const [info, setInfo] = useState<{ local: string; cloud: string | null; list: BackupInfo[] } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [showAll, setShowAll] = useState(false)
+  useEffect(() => { void api<{ local: string; cloud: string | null; list: BackupInfo[] }>('/api/backups').then((r) => r.ok && setInfo(r.data)) }, [])
+  if (!info) return null
+  const last = info.list[0]
+  const when = (t: number) => new Date(t).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' })
+  const now = async () => {
+    setBusy(true)
+    const r = await api<{ list: BackupInfo[] }>('/api/backups', { method: 'POST', json: { action: 'now' } })
+    setBusy(false)
+    if (r.ok) { setInfo({ ...info, list: r.data.list }); setMsg('✓ נשמר גיבוי') }
+  }
+  const restore = async (b: BackupInfo) => {
+    if (!confirm(`לשחזר את המצב מ-${when(b.at)}?\n\nכל מה שקרה מאז יוחלף. (לפני השחזור נשמר גיבוי של המצב הנוכחי, אז אפשר לחזור.)`)) return
+    setBusy(true)
+    const r = await api<{ list?: BackupInfo[]; error?: string }>('/api/backups', { method: 'POST', json: { action: 'restore', name: b.name } })
+    setBusy(false)
+    if (r.ok && r.data.list) { setInfo({ ...info, list: r.data.list }); setMsg(`✓ שוחזר מ-${when(b.at)}`) }
+    else setMsg(r.data.error ?? 'השחזור נכשל')
+  }
+  const label = (b: BackupInfo) => b.reason === 'manual' ? 'ידני' : b.reason === 'before' ? 'לפני שחזור' : 'אוטומטי'
+  return (
+    <Section title="💾 גיבויים">
+      <div className={`rounded-2xl p-3 mb-2 text-sm ${info.cloud ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-900'}`}>
+        <div className="font-semibold">{last ? `גיבוי אחרון: ${when(last.at)}` : 'עוד אין גיבוי'}</div>
+        <div className="mt-0.5">
+          {info.cloud
+            ? <>☁️ כל גיבוי נשמר גם בענן (OneDrive), בתיקייה <span dir="ltr" className="font-mono text-xs break-all">{info.cloud}</span></>
+            : <>⚠️ הגיבויים נשמרים רק במחשב הזה – אם הוא יתקלקל, הם ילכו איתו. כדאי להתקין OneDrive במחשב.</>}
+        </div>
+        <div className="text-xs opacity-75 mt-1">גיבוי אוטומטי פעם ביום · נשמרים 30 האחרונים · בלי קודים וסיסמאות</div>
+      </div>
+      {msg && <div className="text-sm text-emerald-700 mb-2">{msg}</div>}
+      <button className={`${btnGhost} w-full mb-2`} disabled={busy} onClick={now}>💾 לגבות עכשיו</button>
+      {info.list.length > 0 && (
+        <details className="bg-white rounded-2xl border border-slate-200 p-3 text-sm">
+          <summary className="cursor-pointer font-semibold">↩️ לשחזר מגיבוי ({info.list.length})</summary>
+          <p className="text-xs text-slate-500 my-2">רק אם משהו השתבש. מחזיר את כל נתוני המשפחה (משימות, כסף, קניות, לוח) למצב של אותו רגע.</p>
+          <div className="grid gap-1">
+            {(showAll ? info.list : info.list.slice(0, 7)).map((b) => (
+              <div key={b.name} className="flex items-center gap-2 py-1 border-b border-slate-100 last:border-0">
+                <span className="flex-1">{when(b.at)} <span className="text-xs text-slate-400">· {label(b)}{b.cloud ? ' · ☁️' : ''}</span></span>
+                <button disabled={busy} onClick={() => void restore(b)} className="text-xs text-indigo-600 px-2 py-1">לשחזר</button>
+              </div>
+            ))}
+          </div>
+          {info.list.length > 7 && !showAll && <button className="text-xs text-indigo-600 mt-1" onClick={() => setShowAll(true)}>לכל הגיבויים</button>}
+        </details>
       )}
     </Section>
   )
