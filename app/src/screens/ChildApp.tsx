@@ -113,7 +113,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
       <main className="max-w-xl mx-auto px-4 pt-5">
         {tab === 'home' && (
           <>
-            <Announcements />
+            <Announcements member={member} />
             <SwapInbox member={member} />
             <KudosInbox member={member} />
             <Reminders member={member} />

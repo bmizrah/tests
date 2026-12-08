@@ -28,13 +28,13 @@ export function Family({ member, parent }: { member: Member; parent: boolean }) 
   const week = weekTogether(state)
   const dates = upcomingDates(state, 60)
   const byId = (id: string) => state.members.find((m) => m.id === id)
-  const feed = (state.kudos ?? []).filter((k) => k.at > clockNow() - 14 * 864e5).slice(-8).reverse()
+  const feed = (state.kudos ?? []).filter((k) => k.at > clockNow() - 7 * 864e5).slice(-8).reverse()
   const weekend = [5, 6].includes(clockDate().getDay())
 
   return (
     <div>
       {!parent && <PushSettings member={member} />}
-      <Announcements parent={parent} onAdd={() => setAnnounceOpen(true)} />
+      <Announcements member={member} parent={parent} onAdd={() => setAnnounceOpen(true)} all />
 
       {/* 🎯 the family goal */}
       <div className="rounded-3xl p-5 mb-6 text-white bg-gradient-to-br from-cyan-500 to-blue-700 shadow-lg relative overflow-hidden">
@@ -196,23 +196,49 @@ function Confetti() {
 // ---------- 📣 announcements ----------
 
 /** At the top of every home screen (and the family tab): the parents' messages to everyone. */
-export function Announcements({ parent, onAdd }: { parent?: boolean; onAdd?: () => void }) {
+/**
+ * 📣 Parents' announcements. On a home screen: only the ones I haven't marked "✓ ראיתי" yet.
+ * In the family tab (`all`): every active one. Parents see who saw it and who didn't yet.
+ */
+export function Announcements({ member, parent, onAdd, all }: { member: Member; parent?: boolean; onAdd?: () => void; all?: boolean }) {
   const { state, dispatch } = useStore()
-  const list = activeAnnouncements(state)
   const byId = (id: string) => state.members.find((m) => m.id === id)
+  const list = activeAnnouncements(state).filter((a) => all || a.by === member.id || !(a.seenBy ?? []).includes(member.id))
   if (!list.length && !(parent && onAdd)) return null
   return (
     <div className="grid gap-2 mb-5">
-      {list.map((a) => (
-        <div key={a.id} className="rounded-2xl bg-indigo-600 text-white p-3 flex gap-3 items-start shadow-sm">
-          <span className="text-2xl">{a.icon}</span>
-          <div className="flex-1 min-w-0">
-            <div className="font-semibold leading-snug">{a.text}</div>
-            <div className="text-xs opacity-75 mt-0.5">{byId(a.by)?.name ?? 'ההורים'} · עד {new Date(a.until).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}</div>
+      {all && list.length > 0 && <div className="text-sm font-bold text-slate-700 px-1">📣 הודעות פעילות</div>}
+      {list.map((a) => {
+        const seen = a.seenBy ?? []
+        const audience = state.members.filter((m) => m.id !== a.by)
+        const saw = audience.filter((m) => seen.includes(m.id))
+        const notYet = audience.filter((m) => !seen.includes(m.id))
+        const mine = a.by === member.id
+        const iSaw = seen.includes(member.id)
+        return (
+          <div key={a.id} className={`rounded-2xl p-3 shadow-sm ${all && (iSaw || mine) ? 'bg-indigo-50 text-indigo-950 border border-indigo-100' : 'bg-indigo-600 text-white'}`}>
+            <div className="flex gap-3 items-start">
+              <span className="text-2xl">{a.icon}</span>
+              <div className="flex-1 min-w-0">
+                <div className="font-semibold leading-snug">{a.text}</div>
+                <div className="text-xs opacity-75 mt-0.5">{byId(a.by)?.name ?? 'ההורים'} · עד {new Date(a.until).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })}</div>
+              </div>
+              {parent && <button onClick={() => dispatch({ type: 'removeAnnouncement', id: a.id })} className="opacity-70 px-1" aria-label="להסיר">✕</button>}
+            </div>
+            {parent && (
+              <div className="text-xs mt-2 opacity-90">
+                👀 {saw.length ? <>ראו: {saw.map((m) => m.name).join(', ')}</> : 'עוד אף אחד לא סימן שראה'}
+                {notYet.length > 0 && saw.length > 0 && <> · עוד לא: {notYet.map((m) => m.name).join(', ')}</>}
+                {notYet.length === 0 && ' · כולם ראו ✓'}
+              </div>
+            )}
+            {!mine && !iSaw && (
+              <button onClick={() => dispatch({ type: 'announceSeen', id: a.id, memberId: member.id })}
+                className={`mt-2 w-full rounded-xl py-1.5 text-sm font-semibold ${all ? 'bg-indigo-600 text-white' : 'bg-white/20 text-white'}`}>✓ ראיתי</button>
+            )}
           </div>
-          {parent && <button onClick={() => dispatch({ type: 'removeAnnouncement', id: a.id })} className="text-white/70 px-1" aria-label="להסיר">✕</button>}
-        </div>
-      ))}
+        )
+      })}
       {parent && onAdd && (
         <button onClick={onAdd} className="rounded-2xl border border-dashed border-indigo-300 text-indigo-700 py-2.5 text-sm font-semibold">📣 הודעה לכל המשפחה</button>
       )}

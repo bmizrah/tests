@@ -20,6 +20,8 @@ export interface Announcement {
   by: string
   at: number
   until: number
+  /** 👀 who tapped "seen" – it leaves the top of their home screen, and the parents see who saw it. */
+  seenBy?: string[]
 }
 
 /** 🔄 "Take my chore this week" (optionally: and I'll take yours) – between siblings, for one week only. */

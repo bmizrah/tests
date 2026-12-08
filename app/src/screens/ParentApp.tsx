@@ -47,7 +47,7 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
       </header>
       {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
       <main className="max-w-xl mx-auto px-4 pt-5">
-        {tab === 'approve' && (<><Announcements /><KudosInbox member={member} /><Approvals onManageRewards={() => { setTasksView('rewards'); setTab('tasks'); window.scrollTo(0, 0) }} /></>)}
+        {tab === 'approve' && (<><Announcements member={member} parent /><KudosInbox member={member} /><Approvals onManageRewards={() => { setTasksView('rewards'); setTab('tasks'); window.scrollTo(0, 0) }} /></>)}
         {tab === 'tasks' && (
           <>
             <div className="flex bg-slate-200/70 rounded-2xl p-1 mb-4">

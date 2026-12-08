@@ -67,6 +67,7 @@ export type Action =
   // family tab
   | { type: 'announce'; text: string; icon: string; days: number; by: string }
   | { type: 'removeAnnouncement'; id: string }
+  | { type: 'announceSeen'; id: string; memberId: string }
   | { type: 'sendKudos'; from: string; to: string; text: string }
   | { type: 'kudosSeen'; id: string }
   | { type: 'setProfile'; memberId: string; emoji?: string; color?: string }
@@ -102,7 +103,7 @@ export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>
   'complete', 'undo', 'mentor', 'review', 'addTask', 'archiveTask', 'addTest', 'editHomework', 'swapAsk', 'swapAnswer', 'swapCancel', 'buy', 'grant', 'cancelPurchase',
   'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout', 'shopApprove', 'basketToggle',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
-  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra', 'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver', 'announce', 'removeAnnouncement', 'sendKudos', 'kudosSeen', 'setProfile', 'setMember', 'saveDate', 'removeDate', 'goalReached',
+  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra', 'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver', 'announce', 'removeAnnouncement', 'announceSeen', 'sendKudos', 'kudosSeen', 'setProfile', 'setMember', 'saveDate', 'removeDate', 'goalReached',
   'resetActivity', 'timeTravel',
 ])
 
@@ -541,6 +542,10 @@ export function reducer(state: AppState, a: Action): AppState {
     }
     case 'removeAnnouncement':
       return { ...state, announcements: (state.announcements ?? []).filter((n) => n.id !== a.id) }
+    case 'announceSeen': {
+      if (!state.members.some((m) => m.id === a.memberId)) return state
+      return { ...state, announcements: (state.announcements ?? []).map((n) => (n.id === a.id && !(n.seenBy ?? []).includes(a.memberId) ? { ...n, seenBy: [...(n.seenBy ?? []), a.memberId] } : n)) }
+    }
     case 'sendKudos': {
       const text = String(a.text ?? '').trim().slice(0, 120)
       const ok = (id: string) => state.members.some((m) => m.id === id)
