@@ -579,9 +579,15 @@ function AmountForm({ title, max, placeholder, button, needNote, onDone }: {
   return (
     <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 mb-4">
       <div className="text-sm mb-2">{title}</div>
-      <div className="flex gap-2 mb-2">
-        <input className={`${inputCls} w-28 text-center`} inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} placeholder="₪" autoFocus />
-        <input className={`${inputCls} flex-1`} value={note} onChange={(e) => setNote(e.target.value)} placeholder={placeholder} maxLength={80} />
+      <div className="grid gap-2 mb-3">
+        <label className="grid gap-1">
+          <span className="text-xs font-semibold text-slate-600">סכום</span>
+          <input className={inputCls} inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} placeholder="₪" autoFocus />
+        </label>
+        <label className="grid gap-1">
+          <span className="text-xs font-semibold text-slate-600">{needNote ? 'על מה?' : 'על מה? (לא חובה)'}</span>
+          <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder={placeholder} maxLength={80} />
+        </label>
       </div>
       <div className="flex gap-2">
         <button className={`${btnPrimary} flex-1`} disabled={amount <= 0 || (needNote && !note.trim())} onClick={() => onDone(amount, note.trim())}>{button}{amount > 0 ? ` (${shekel(amount)})` : ''}</button>
@@ -602,9 +608,15 @@ function AdjustForm({ bal, onDone }: { bal: number; onDone: (amount: number, not
         <button onClick={() => setSign(1)} className={`rounded-xl py-1.5 text-sm border ${sign > 0 ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white border-slate-200'}`}>➕ להוסיף לארנק</button>
         <button onClick={() => setSign(-1)} className={`rounded-xl py-1.5 text-sm border ${sign < 0 ? 'bg-rose-500 text-white border-rose-500' : 'bg-white border-slate-200'}`}>➖ להוריד מהארנק</button>
       </div>
-      <div className="flex gap-2 mb-2">
-        <input className={`${inputCls} w-28 text-center`} inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} placeholder="₪" autoFocus />
-        <input className={`${inputCls} flex-1`} value={note} onChange={(e) => setNote(e.target.value)} placeholder={sign > 0 ? 'למשל: מתנת יום הולדת' : 'למשל: הכוס שנשברה'} maxLength={80} />
+      <div className="grid gap-2 mb-2">
+        <label className="grid gap-1">
+          <span className="text-xs font-semibold text-slate-600">סכום</span>
+          <input className={inputCls} inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} placeholder="₪" autoFocus />
+        </label>
+        <label className="grid gap-1">
+          <span className="text-xs font-semibold text-slate-600">למה?</span>
+          <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder={sign > 0 ? 'למשל: מתנת יום הולדת' : 'למשל: הכוס שנשברה'} maxLength={80} />
+        </label>
       </div>
       <div className="text-xs text-slate-500 mb-2">הילד רואה את הסיבה בארנק שלו.</div>
       <div className="flex gap-2">
