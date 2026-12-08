@@ -10,7 +10,8 @@
  */
 import webpush from 'web-push'
 import { kvGet, kvSet } from './db'
-import { dayKey, tasksFor } from '../src/lib/game'
+import { dayKey, tasksFor, weekSummary } from '../src/lib/game'
+import { badgesOf } from '../src/lib/badges'
 import { dayActivities, missingRides, rideLabel } from '../src/lib/schedule'
 import type { AppState, Member } from '../src/types'
 
@@ -143,6 +144,26 @@ export function afterAction(prev: AppState, next: AppState) {
   for (const a of newOnes(prev.announcements, next.announcements)) {
     out.push([next.members.filter((m) => m.id !== a.by).map((m) => m.id), 'family', { title: `${a.icon} ${a.text}`, body: name(a.by), tag: `announce-${a.id}` }])
   }
+  // 🔄 swaps between siblings
+  const title = (id?: string) => next.tasks.find((t) => t.id === id)?.title ?? ''
+  for (const r of newOnes(prev.swaps, next.swaps)) {
+    out.push([[r.to], 'mine', { title: `🔄 ${name(r.from)} מבקש/ת להחליף איתך`, body: r.backTaskId ? `את/ה: ${title(r.taskId)} · ${name(r.from)}: ${title(r.backTaskId)} – רק השבוע` : `לעשות במקומו/ה השבוע: ${title(r.taskId)}`, tag: `swap-${r.id}` }])
+  }
+  for (const r of changed(prev.swaps, next.swaps, (x) => x.status === 'open', (x) => x.status === 'accepted' || x.status === 'declined')) {
+    out.push([[r.from], 'mine', r.status === 'accepted'
+      ? { title: `🔄 ${name(r.to)} הסכים/ה!`, body: r.backTaskId ? `השבוע את/ה: ${title(r.backTaskId)}` : `${title(r.taskId)} – השבוע אצל ${name(r.to)}`, tag: `swap-${r.id}` }
+      : { title: `🔄 ${name(r.to)} לא יכול/ה להחליף השבוע`, body: title(r.taskId), tag: `swap-${r.id}` }])
+    if (r.status === 'accepted') out.push([parents, 'family', { title: `🔄 ${name(r.from)} ו${name(r.to)} החליפו השבוע`, body: r.backTaskId ? `${title(r.taskId)} ⇄ ${title(r.backTaskId)}` : `${title(r.taskId)} → ${name(r.to)}`, tag: `swap-${r.id}` }])
+  }
+
+  // 🏅 a new badge
+  for (const kid of next.members.filter((m) => m.role !== 'parent')) {
+    const had = new Set(badgesOf(prev, kid.id).filter((b) => b.earned).map((b) => b.id))
+    for (const b of badgesOf(next, kid.id)) {
+      if (b.earned && !had.has(b.id)) out.push([[kid.id], 'mine', { title: `🏅 תג חדש: ${b.icon} ${b.title}!`, body: b.hint, tag: `badge-${b.id}` }])
+    }
+  }
+
   for (const k of newOnes(prev.kudos, next.kudos)) {
     out.push([[k.to], 'family', { title: `💛 ${name(k.from)} כתב/ה לך`, body: k.text, tag: `kudos-${k.id}` }])
   }
@@ -205,6 +226,27 @@ export function startPushTimers(getState: () => AppState) {
           tag: 'evening',
         })
       }
+    }
+
+    // 📊 Friday 13:00 – the week in one notification: each child gets theirs, parents get everyone's
+    if (now.getDay() === 5 && nowMin >= 13 * 60 && nowMin < 20 * 60 && once(`week:${today}`)) {
+      const kids = state.members.filter((m) => m.role !== 'parent')
+      const lines: string[] = []
+      for (const kid of kids) {
+        const w = weekSummary(state, kid.id, now)
+        const vs = w.lastCoins ? (w.coins > w.lastCoins ? ' ⬆️' : w.coins < w.lastCoins ? '' : ' =') : ''
+        const cheer = w.done === 0 ? 'שבוע חדש מתחיל ביום ראשון – אפשר להתחיל מחדש 💪'
+          : w.coins > w.lastCoins && w.lastCoins > 0 ? `יותר מהשבוע שעבר (${w.lastCoins}) – כל הכבוד! 🚀`
+          : 'שבת שלום! 🌟'
+        void notify([kid.id], 'mine', {
+          title: `📊 השבוע שלך: ${w.done} משימות · +${w.coins} ${state.settings.currencyName}${w.streak > 1 ? ` · 🔥 ${w.streak}` : ''}`,
+          body: `${w.waiting ? `עוד ${w.waiting} מחכים לאישור · ` : ''}${cheer}`,
+          tag: 'week',
+        })
+        lines.push(`${kid.name}: ${w.done} · +${w.coins}${vs}${w.streak > 1 ? ` 🔥${w.streak}` : ''}`)
+      }
+      const parents = state.members.filter((m) => m.role === 'parent').map((m) => m.id)
+      void notify(parents, 'family', { title: '📊 סיכום השבוע של הילדים', body: lines.join(' · '), tag: 'week' })
     }
 
     if (fresh.length) kvSet('pushSent', [...sent].filter((k) => k.includes(today) || fresh.includes(k)).slice(-500))

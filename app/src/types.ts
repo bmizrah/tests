@@ -22,6 +22,22 @@ export interface Announcement {
   until: number
 }
 
+/** 🔄 "Take my chore this week" (optionally: and I'll take yours) – between siblings, for one week only. */
+export interface SwapRequest {
+  id: string
+  /** Sunday of the week it's for */
+  week: string
+  from: string
+  to: string
+  /** The asker's chore this week. */
+  taskId: string
+  /** Optional: the other child's chore that the asker takes instead. */
+  backTaskId?: string
+  status: 'open' | 'accepted' | 'declined' | 'cancelled'
+  at: number
+  answeredAt?: number
+}
+
 /** ❤️ "Well done / thank you" from one family member to another. */
 export interface Kudos {
   id: string
@@ -423,6 +439,8 @@ export interface AppState {
   activities?: Activity[]
   announcements?: Announcement[]
   kudos?: Kudos[]
+  /** 🔄 Siblings swapping this week's rotation chores. */
+  swaps?: SwapRequest[]
   dates?: FamilyDate[]
   goalsDone?: GoalDone[]
   drivers?: Driver[]

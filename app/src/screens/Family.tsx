@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { earnedBadges } from '../lib/badges'
 import { PushSettings } from '../components/PushSettings'
 import { Avatar, Bar, Empty, Field, Section, Sheet, btnGhost, btnPrimary, inputCls, pal, palette } from '../components/ui'
 import { IconPicker } from '../components/IconPicker'
@@ -136,6 +137,7 @@ export function Family({ member, parent }: { member: Member; parent: boolean }) 
                     {thisWeek} השבוע
                     {diff !== null && <span className={diff >= 0 ? 'text-emerald-600' : 'text-slate-400'}> · {diff >= 0 ? '▲' : '▼'} {Math.abs(diff)}%</span>}
                     {streak > 1 && <span> · 🔥 {streak}</span>}
+                    {earnedBadges(state, m.id).length > 0 && <span> · 🏅 {earnedBadges(state, m.id).length}</span>}
                   </div>
                 </div>
                 <div className="text-sm text-slate-500 text-left">🪙 {coinsOf(state, m.id)}</div>

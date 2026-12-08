@@ -1,7 +1,9 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { TaskCard, type Skin } from '../components/TaskCard'
+import { BadgesRow } from '../components/Badges'
+import { SwapAsk, SwapInbox } from '../components/Swaps'
 import { Avatar, Bar, BottomNav, Empty, Field, Section, Sheet, Toast, btnGhost, btnPrimary, inputCls, pal } from '../components/ui'
-import { children, coinsOf, dayKey, homeworkPoints, needsOk, taskPoints, levelInfo, levelTitle, pendingOf, rewardsFor, streakOf, tasksFor, weekCompare, xpOf, type TodayItem } from '../lib/game'
+import { children, coinsOf, dayKey, homeworkPoints, needsOk, taskPoints, levelInfo, levelTitle, pendingOf, rewardsFor, streakInfo, tasksFor, weekCompare, xpOf, type TodayItem } from '../lib/game'
 import { MENTOR_POINTS, useStore } from '../store'
 import type { Member, Task } from '../types'
 import { Announcements, Family, KudosInbox } from './Family'
@@ -29,7 +31,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
   const xp = xpOf(state, member.id)
   const lvl = levelInfo(xp)
   const coins = coinsOf(state, member.id)
-  const streak = streakOf(state, member.id)
+  const { streak, shieldFree } = streakInfo(state, member.id)
   const pending = pendingOf(state, member.id)
   const lists = tasksFor(state, member)
 
@@ -69,10 +71,12 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
     }
   }
   const [fixing, setFixing] = useState<Task | null>(null)
+  const [swapping, setSwapping] = useState<Task | null>(null)
   const card = (item: TodayItem) => (
     <TaskCard key={item.task.id} item={item} skin={skin} currency={cur} memberId={member.id} onDo={() => doTask(item)}
       onUndo={() => item.done && dispatch({ type: 'undo', completionId: item.done.id })}
-      onEdit={item.task.kind === 'homework' && item.task.createdBy === member.id ? () => setFixing(item.task) : undefined} />
+      onEdit={item.task.kind === 'homework' && item.task.createdBy === member.id ? () => setFixing(item.task) : undefined}
+      onSwap={item.task.kind === 'rotation' && item.task.assignees.length > 1 ? () => setSwapping(item.task) : undefined} />
   )
 
   const homeworkOpen = lists.homework.filter((i) => !i.done).length
@@ -80,6 +84,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
   return (
     <div className={`min-h-screen pb-24 ${teen ? 'bg-slate-100' : 'bg-amber-50/40'}`}>
       <Toast text={sending ? '📸 שולח את התמונה…' : toast} />
+      {swapping && <SwapAsk member={member} task={swapping} onClose={() => setSwapping(null)} onSent={() => flash('🔄 הבקשה נשלחה')} />}
       {fixing && <FixHomework key={fixing.id} task={fixing} member={member} done={!!lists.homework.find((i) => i.task.id === fixing.id)?.done} onClose={() => setFixing(null)} />}
       <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onPhoto(e.target.files?.[0])} />
       {/* Header */}
@@ -99,7 +104,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
           </div>
           <div className="grid grid-cols-3 gap-2 mt-4">
             <Stat label={cur} value={`🪙 ${coins}`} />
-            <Stat label="רצף ימים" value={`🔥 ${streak}`} />
+            <Stat label={shieldFree ? 'רצף · 🛡️ מגן מוכן' : 'רצף ימים'} value={`🔥 ${streak}`} />
             <Stat label="ממתין לאישור" value={`⏳ ${pending}`} />
           </div>
         </div>
@@ -109,6 +114,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
         {tab === 'home' && (
           <>
             <Announcements />
+            <SwapInbox member={member} />
             <KudosInbox member={member} />
             <Reminders member={member} />
             <TodayActivities member={member} onOpen={() => setTab('week')} />
@@ -126,6 +132,8 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
               </Section>
             )}
             {teen && <MentorBox member={member} onSent={() => flash('נשלח לאישור ⏳')} />}
+            <BadgesRow member={member} />
+            <p className="text-[11px] text-slate-400 px-1 -mt-2 mb-4">🛡️ מגן רצף: יום אחד בשבוע אפשר לפספס בלי שה-🔥 יישבר.</p>
           </>
         )}
         {tab === 'study' && <Study member={member} skin={skin} card={card} />}

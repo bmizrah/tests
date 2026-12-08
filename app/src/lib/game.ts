@@ -240,19 +240,58 @@ export function levelTitle(member: Member, level: number) {
 }
 
 /** Consecutive days (ending today, or yesterday if nothing yet today) with at least one completed task. */
-export function streakOf(state: AppState, memberId: string, today = dayKey()): number {
-  const days = new Set(
-    state.completions
-      .filter((c) => c.status !== 'rejected' && (c.memberId === memberId || c.partnerId === memberId))
-      .map((c) => dayKey(new Date(c.createdAt))),
-  )
+/** Days with something done (or waiting for approval). */
+const activeDays = (state: AppState, memberId: string) => new Set(
+  state.completions
+    .filter((c) => c.status !== 'rejected' && (c.memberId === memberId || c.partnerId === memberId))
+    .map((c) => dayKey(new Date(c.createdAt))),
+)
+
+/**
+ * 🔥 The streak, with a 🛡️ shield: one missed day per week (Sunday–Saturday) doesn't break it
+ * (the missed day isn't counted, it just keeps the streak alive). Also tells whether this week's shield is still free.
+ */
+export function streakInfo(state: AppState, memberId: string, today = dayKey()) {
+  const days = activeDays(state, memberId)
+  const used = new Set<string>()
   let cursor = days.has(today) ? today : addDays(today, -1)
   let streak = 0
-  while (days.has(cursor)) {
-    streak++
-    cursor = addDays(cursor, -1)
+  for (let guard = 0; guard < 4000; guard++) {
+    if (days.has(cursor)) { streak++; cursor = addDays(cursor, -1); continue }
+    const wk = weekStart(parseDay(cursor))
+    const before = addDays(cursor, -1)
+    // (also right at the start: missed yesterday, today not done yet – the shield already covers yesterday)
+    if ((streak > 0 || cursor === addDays(today, -1)) && !used.has(wk) && days.has(before)) { used.add(wk); cursor = before; continue }
+    break
   }
-  return streak
+  return { streak, shieldFree: !used.has(weekStart(parseDay(today))) }
+}
+
+export const streakOf = (state: AppState, memberId: string, today = dayKey()) => streakInfo(state, memberId, today).streak
+
+/** The longest streak ever (with shields) – for badges. */
+export function bestStreak(state: AppState, memberId: string): number {
+  const days = [...activeDays(state, memberId)].sort()
+  let best = 0
+  for (const d of days) {
+    if (days.includes(addDays(d, 1))) continue // only measure from the end of each run
+    best = Math.max(best, streakOf(state, memberId, d))
+  }
+  return best
+}
+
+/** 📊 A child's week (Sunday until now): what they did, coins earned, compared to last week. */
+export function weekSummary(state: AppState, memberId: string, d = clockDate()) {
+  const start = parseDay(weekStart(d)).getTime()
+  const lastStart = start - 7 * 864e5
+  let done = 0, coins = 0, lastCoins = 0, waiting = 0
+  for (const c of state.completions) {
+    if (c.memberId !== memberId && c.partnerId !== memberId) continue
+    if (c.createdAt >= start) {
+      if (c.status === 'approved') { done++; coins += c.points } else if (c.status === 'pending') { done++; waiting += c.points }
+    } else if (c.createdAt >= lastStart && c.status === 'approved') lastCoins += c.points
+  }
+  return { done, coins, waiting, lastCoins, ...streakInfo(state, memberId, dayKey(d)) }
 }
 
 export function goalProgress(state: AppState): number {

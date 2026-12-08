@@ -3,7 +3,7 @@
  * the browser applies an action immediately (snappy UI), the server applies the
  * same action authoritatively, saves it, and broadcasts the result to every device.
  */
-import { addDays, coinsOf, dayKey, homeworkPoints, needsOk, periodKey, rewardsFor, taskPoints, tasksFor } from '../lib/game'
+import { addDays, coinsOf, currentCompletion, dayKey, homeworkPoints, needsOk, periodKey, rewardsFor, rotationOwners, taskPoints, tasksFor, weekStart } from '../lib/game'
 import { indexAt } from '../lib/market'
 import { PHOTO_ID } from '../lib/photoId'
 import { DATE, TIME } from '../lib/schedule'
@@ -30,6 +30,9 @@ export type Action =
   | { type: 'archiveTask'; taskId: string }
   | { type: 'addTest'; memberId: string; subject: string; date: string }
   /** A child fixes homework they added: what to do / until when, or deletes it (with all prep sessions of the same test). */
+  | { type: 'swapAsk'; from: string; to: string; taskId: string; backTaskId?: string }
+  | { type: 'swapAnswer'; id: string; memberId: string; accept: boolean }
+  | { type: 'swapCancel'; id: string; memberId: string }
   | { type: 'editHomework'; taskId: string; memberId: string; title?: string; dueDate?: string; remove?: 'one' | 'test' }
   | { type: 'buy'; rewardId: string; memberId: string }
   | { type: 'grant'; purchaseId: string }
@@ -96,7 +99,7 @@ export const PARENT_ONLY: ReadonlySet<Action['type']> = new Set([
 
 /** Every action type – the server rejects anything else. */
 export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>([
-  'complete', 'undo', 'mentor', 'review', 'addTask', 'archiveTask', 'addTest', 'editHomework', 'buy', 'grant', 'cancelPurchase',
+  'complete', 'undo', 'mentor', 'review', 'addTask', 'archiveTask', 'addTest', 'editHomework', 'swapAsk', 'swapAnswer', 'swapCancel', 'buy', 'grant', 'cancelPurchase',
   'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout', 'shopApprove', 'basketToggle',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
   'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra', 'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver', 'announce', 'removeAnnouncement', 'sendKudos', 'kudosSeen', 'setProfile', 'setMember', 'saveDate', 'removeDate', 'goalReached',
@@ -265,6 +268,43 @@ export function reducer(state: AppState, a: Action): AppState {
         createdAt: clockNow(),
       }))
       return { ...state, tasks: [...state.tasks, ...tasks] }
+    }
+    case 'swapAsk': {
+      // A child asks a sibling to take their rotation chore this week – optionally taking one of the sibling's in return.
+      const week = weekStart()
+      const owners = rotationOwners(state)
+      const t = state.tasks.find((x) => x.id === a.taskId)
+      const back = a.backTaskId ? state.tasks.find((x) => x.id === a.backTaskId) : undefined
+      const kid = (id: string) => state.members.some((m) => m.id === id && m.role !== 'parent')
+      if (!t || t.kind !== 'rotation' || owners.get(t.id) !== a.from || !kid(a.from) || !kid(a.to) || a.from === a.to || !t.assignees.includes(a.to)) return state
+      if (currentCompletion(state, t)) return state
+      if (a.backTaskId && (!back || back.kind !== 'rotation' || owners.get(back.id) !== a.to || !back.assignees.includes(a.from) || currentCompletion(state, back))) return state
+      const open = (state.swaps ?? []).some((x) => x.status === 'open' && x.week === week && (x.taskId === t.id || x.backTaskId === t.id))
+      if (open) return state
+      const req = { id: uid(), week, from: a.from, to: a.to, taskId: t.id, backTaskId: back?.id, status: 'open' as const, at: clockNow() }
+      return { ...state, swaps: [...(state.swaps ?? []).filter((x) => x.week >= addDays(week, -28)), req] }
+    }
+    case 'swapAnswer': {
+      const r = (state.swaps ?? []).find((x) => x.id === a.id)
+      if (!r || r.status !== 'open' || r.to !== a.memberId) return state
+      const mark = (status: 'accepted' | 'declined') => (state.swaps ?? []).map((x) => (x.id === r.id ? { ...x, status, answeredAt: clockNow() } : x))
+      if (!a.accept) return { ...state, swaps: mark('declined') }
+      // Still as it was? (a new week, someone already did it, a parent moved it…) – then it can't happen.
+      const owners = rotationOwners(state)
+      const t = state.tasks.find((x) => x.id === r.taskId)
+      const back = r.backTaskId ? state.tasks.find((x) => x.id === r.backTaskId) : undefined
+      const still = r.week === weekStart() && t && owners.get(t.id) === r.from && !currentCompletion(state, t) &&
+        (!r.backTaskId || (back && owners.get(back.id) === r.to && !currentCompletion(state, back)))
+      if (!still) return { ...state, swaps: (state.swaps ?? []).map((x) => (x.id === r.id ? { ...x, status: 'cancelled' as const, answeredAt: clockNow() } : x)) }
+      const setOwner = (id: string, who: string) => (x: Task) => (x.id === id ? { ...x, weekOwner: { ...Object.fromEntries(Object.entries(x.weekOwner ?? {}).filter(([w]) => w >= r.week)), [r.week]: who } } : x)
+      let tasks = state.tasks.map(setOwner(r.taskId, r.to))
+      if (r.backTaskId) tasks = tasks.map(setOwner(r.backTaskId, r.from))
+      return { ...state, tasks, swaps: mark('accepted') }
+    }
+    case 'swapCancel': {
+      const r = (state.swaps ?? []).find((x) => x.id === a.id)
+      if (!r || r.status !== 'open' || r.from !== a.memberId) return state
+      return { ...state, swaps: (state.swaps ?? []).map((x) => (x.id === r.id ? { ...x, status: 'cancelled' as const, answeredAt: clockNow() } : x)) }
     }
     case 'editHomework': {
       const t = state.tasks.find((x) => x.id === a.taskId)
