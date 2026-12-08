@@ -23,7 +23,7 @@ const PRAISE = ['כל הכבוד! 👏', 'עבודה מעולה ⭐', 'בלי ש
  * Parent's first tab: what the kids marked as done (approve / send back with a reason / approve with a bonus),
  * rewards to hand out, and a summary of today.
  */
-export function Approvals() {
+export function Approvals({ onManageRewards }: { onManageRewards?: () => void } = {}) {
   const { state, dispatch } = useStore()
   const byId = (id: string) => state.members.find((m) => m.id === id)!
   const pending = state.completions.filter((c) => c.status === 'pending').sort((a, b) => a.createdAt - b.createdAt)
@@ -110,7 +110,7 @@ export function Approvals() {
           <p className="text-xs text-slate-400 mt-2 px-1">"נתתי" = נתתם את הכסף בפועל (מזומן / ביט), והוא יוצא מהארנק של הילד.</p>
         </Section>
       )}
-      <Section title="פרסים לחלוקה" aside={requests.length || undefined}>
+      <Section title="פרסים לחלוקה" aside={onManageRewards ? <button className="text-xs text-indigo-600" onClick={onManageRewards}>לנהל פרסים ←</button> : requests.length || undefined}>
         <div className="grid gap-2">
           {requests.length === 0 && <Empty>אין בקשות פתוחות</Empty>}
           {requests.map((p) => (

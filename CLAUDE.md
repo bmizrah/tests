@@ -11,7 +11,7 @@ The user is new to Claude Code: explain steps simply, in Hebrew, one step at a t
 - Server control on the laptop: double-click files in `app\scripts\windows\` (`update.cmd` = pull+install+build+restart, `status.cmd`, `restart.cmd`, `install-autostart.cmd` = Task Scheduler task `BayitServer`, runs hidden at logon, log in `app\data\server.log`).
 - Backups (`server/backup.ts`): daily JSON of the family data to `app/data/backups` and `%OneDrive%BayitBackups` (or `BACKUP_DIR`); restore from ⚙️ Settings. Not included: config.json, photos, catalog.
 - A parent changes their own PIN in the app: ⚙️ Settings → 🔒 (current PIN first; only that PIN changes). `npm run setup` resets everything (family code too) and signs every device out.
-- Test mode for playing with the kids: parent → Family tab → 🧪 (server snapshot + restore, time travel for deposits, reset activity).
+- Test mode for playing with the kids: parent → ⚙️ Settings → 🧪 (bottom) (server snapshot + restore, time travel for deposits, reset activity).
 
 ## Layout
 - `app/src` – React + TypeScript + Vite + Tailwind PWA, Hebrew RTL
@@ -21,7 +21,7 @@ The user is new to Claude Code: explain steps simply, in Hebrew, one step at a t
   - `lib/market.ts` – S&P 500 closes (FRED series SP500, synced by the server into `state.market`) – shared so browser and server value savings alike
   - `lib/schedule.ts` – family board (📅 classes, lessons, events, rides). Parents-only items (💑) live in kv `agenda` on the server, never in the shared state
   - `agePack.ts` – age-appropriate task pack parents can add
-  - `screens/` – ChildApp (kid/teen skins), ParentApp, Family, Shopping, Wallet (kid money + parent wallets), Settings (parents)
+  - `screens/` – ChildApp (kid/teen skins), ParentApp, Family, Shopping, Wallet (kid money + parent wallets), Settings (parents), Rewards (parent tab "משימות ופרסים" → 🎁)
 - `app/server` – Node (≥22.13) HTTP server: SQLite (`node:sqlite`) in `app/data`, Server-Sent Events for live sync, family code + parent PIN auth, daily Shufersal catalog sync
 - `docs/DECISIONS.md` – product/tech decision log. **Update it whenever a decision is made.**
 - `docs/SERVER.md` – install/hosting guide for the laptop

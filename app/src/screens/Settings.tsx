@@ -3,7 +3,7 @@ import { Avatar, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '.
 import { children } from '../lib/game'
 import { api, useStore } from '../store'
 import { Testing } from './Testing'
-import type { Reward, Role, WalletSettings } from '../types'
+import type { WalletSettings } from '../types'
 
 const num = (v: string) => Math.max(0, Number(v) || 0)
 const small = 'w-20 rounded-lg border border-slate-200 px-2 py-1.5 text-center'
@@ -14,7 +14,6 @@ export function Settings({ onClose }: { onClose: () => void }) {
   const kids = children(state)
   const [currency, setCurrency] = useState(state.settings.currencyName)
   const [w, setW] = useState<WalletSettings>(state.settings.wallet)
-  const [editReward, setEditReward] = useState<Partial<Reward> | null>(null)
   const setMember = (id: string, k: 'base' | 'bonusCap' | 'termMonths', v: number) =>
     setW((p) => ({ ...p, members: { ...p.members, [id]: { ...(p.members[id] ?? { base: 0, bonusCap: 0, termMonths: 6 }), [k]: v } } }))
 
@@ -26,6 +25,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
   return (
     <Sheet open onClose={onClose} title="⚙️ הגדרות">
       <ChangePin />
+      <p className="text-xs text-slate-500 bg-slate-100 rounded-xl px-3 py-2 mb-4">🎁 הפרסים עברו ללשונית <b>משימות</b> ← <b>פרסים</b>.</p>
       <Section title="שם המטבע">
         <input className={inputCls} value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="למשל: מיזרחים" />
         <p className="text-xs text-slate-400 mt-1 px-1">רעיון: לתת לילדים לבחור את השם 🙂</p>
@@ -70,74 +70,8 @@ export function Settings({ onClose }: { onClose: () => void }) {
 
       <button className={`${btnPrimary} w-full mb-6`} onClick={save}>שמירת ההגדרות</button>
 
-      <Section title="🎁 פרסים בחנות" aside={<button className="text-indigo-600" onClick={() => setEditReward({ roles: ['teen', 'kid'], icon: '🎁' })}>+ פרס חדש</button>}>
-        <div className="grid gap-2">
-          {state.rewards.map((r) => (
-            <button key={r.id} onClick={() => setEditReward(r)} className="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3 text-right">
-              <span className="text-2xl">{r.icon}</span>
-              <span className="flex-1">
-                <span className="block font-medium">{r.title}</span>
-                <span className="block text-xs text-slate-500">
-                  {r.cost} {currency} · {r.onlyFor?.length ? r.onlyFor.map((id) => state.members.find((m) => m.id === id)?.name).join(', ') : r.roles.map((x) => (x === 'teen' ? 'גדולים' : 'קטנים')).join(' + ')}
-                </span>
-              </span>
-            </button>
-          ))}
-        </div>
-      </Section>
-      {editReward && <RewardForm reward={editReward} currency={currency} onClose={() => setEditReward(null)} />}
       <Backups />
       <div className="mt-6 pt-4 border-t border-slate-200"><Testing /></div>
-    </Sheet>
-  )
-}
-
-function RewardForm({ reward, currency, onClose }: { reward: Partial<Reward>; currency: string; onClose: () => void }) {
-  const { state, dispatch } = useStore()
-  const [r, setR] = useState(reward)
-  const roles = r.roles ?? []
-  const toggleRole = (role: Role) => setR({ ...r, roles: roles.includes(role) ? roles.filter((x) => x !== role) : [...roles, role] })
-  const kids = children(state)
-  const valid = !!r.title?.trim() && (r.cost ?? 0) > 0 && roles.length > 0
-  return (
-    <Sheet open onClose={onClose} title={reward.id ? 'עריכת פרס' : 'פרס חדש'}>
-      <div className="grid grid-cols-[4rem_1fr] gap-2">
-        <Field label="אימוג'י"><input className={`${inputCls} text-center`} value={r.icon ?? ''} onChange={(e) => setR({ ...r, icon: e.target.value })} /></Field>
-        <Field label="מה הפרס?"><input className={inputCls} value={r.title ?? ''} onChange={(e) => setR({ ...r, title: e.target.value })} placeholder="למשל: לישון אצל חבר" /></Field>
-      </div>
-      <Field label={`מחיר ב${currency}`}>
-        <input className={inputCls} inputMode="numeric" value={r.cost ?? ''} onChange={(e) => setR({ ...r, cost: num(e.target.value) })} />
-      </Field>
-      <Field group label="למי">
-        <div className="flex gap-2 flex-wrap">
-          {(['kid', 'teen'] as Role[]).map((role) => (
-            <button key={role} onClick={() => toggleRole(role)} className={`rounded-full px-4 py-1.5 border ${roles.includes(role) ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 opacity-60'}`}>
-              {role === 'kid' ? 'קטנים' : 'גדולים'}
-            </button>
-          ))}
-        </div>
-      </Field>
-      <Field group label="רק לילד מסוים? (לא חובה)">
-        <div className="flex gap-2 flex-wrap">
-          {kids.map((k) => {
-            const on = r.onlyFor?.includes(k.id)
-            return (
-              <button key={k.id} onClick={() => setR({ ...r, onlyFor: on ? r.onlyFor!.filter((x) => x !== k.id) : [...(r.onlyFor ?? []), k.id] })}
-                className={`flex items-center gap-2 rounded-full pl-3 pr-1 py-1 border ${on ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 opacity-60'}`}>
-                <Avatar member={k} size="sm" /> {k.name}
-              </button>
-            )
-          })}
-        </div>
-      </Field>
-      <div className="flex gap-2">
-        <button className={`${btnPrimary} flex-1`} disabled={!valid} onClick={() => {
-          dispatch({ type: 'upsertReward', reward: { id: r.id, title: r.title!.trim(), icon: r.icon || '🎁', cost: r.cost!, roles, onlyFor: r.onlyFor?.length ? r.onlyFor : undefined } })
-          onClose()
-        }}>שמירה</button>
-        {reward.id && <button className="rounded-xl bg-rose-50 text-rose-700 px-4" onClick={() => { if (confirm('למחוק את הפרס?')) { dispatch({ type: 'removeReward', rewardId: reward.id! }); onClose() } }}>מחיקה</button>}
-        <button className={btnGhost} onClick={onClose}>ביטול</button>
-      </div>
     </Sheet>
   )
 }

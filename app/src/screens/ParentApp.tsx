@@ -11,6 +11,7 @@ import { ParentWallets } from './Wallet'
 import { Approvals } from './Approvals'
 import { IconPicker } from '../components/IconPicker'
 import { Schedule } from './Schedule'
+import { RewardsManager } from './Rewards'
 
 type TabId = 'approve' | 'tasks' | 'week' | 'wallets' | 'groceries' | 'family'
 
@@ -26,6 +27,7 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
   const { state } = useStore()
   const [tab, setTab] = useState<TabId>('approve')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [tasksView, setTasksView] = useState<'tasks' | 'rewards'>('tasks')
   const pendingCount =
     state.completions.filter((c) => c.status === 'pending').length + state.purchases.filter((p) => p.status === 'requested').length + (state.moneyRequests ?? []).filter((r) => r.status === 'requested').length + state.shopping.items.filter((i) => i.pending).length
 
@@ -44,8 +46,18 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
       </header>
       {settingsOpen && <Settings onClose={() => setSettingsOpen(false)} />}
       <main className="max-w-xl mx-auto px-4 pt-5">
-        {tab === 'approve' && (<><Announcements /><KudosInbox member={member} /><Approvals /></>)}
-        {tab === 'tasks' && <Tasks member={member} />}
+        {tab === 'approve' && (<><Announcements /><KudosInbox member={member} /><Approvals onManageRewards={() => { setTasksView('rewards'); setTab('tasks'); window.scrollTo(0, 0) }} /></>)}
+        {tab === 'tasks' && (
+          <>
+            <div className="flex bg-slate-200/70 rounded-2xl p-1 mb-4">
+              {([['tasks', '📋 משימות'], ['rewards', '🎁 פרסים']] as const).map(([id, label]) => (
+                <button key={id} onClick={() => setTasksView(id)}
+                  className={`flex-1 rounded-xl py-2 text-sm font-semibold ${tasksView === id ? 'bg-white shadow text-slate-900' : 'text-slate-500'}`}>{label}</button>
+              ))}
+            </div>
+            {tasksView === 'tasks' ? <Tasks member={member} /> : <RewardsManager />}
+          </>
+        )}
         {tab === 'week' && <Schedule member={member} parent />}
         {tab === 'wallets' && <ParentWallets />}
         {tab === 'groceries' && <Shopping member={member} isParent />}
@@ -53,7 +65,7 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
       </main>
       <BottomNav active={tab} onChange={setTab} tabs={[
         { id: 'approve', label: 'אישורים', icon: '✔️', badge: pendingCount },
-        { id: 'tasks', label: 'משימות', icon: '📋' },
+        { id: 'tasks', label: 'משימות ופרסים', icon: '📋' },
         { id: 'week', label: 'השבוע', icon: '📅' },
         { id: 'wallets', label: 'ארנקים', icon: '💰' },
         { id: 'groceries', label: 'קניות', icon: '🛒', badge: state.shopping.items.filter((i) => !i.pending).length },
