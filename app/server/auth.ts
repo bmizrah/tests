@@ -128,6 +128,23 @@ export function parentLogin(s: Session, memberId: string, pin: string, ip: strin
   return true
 }
 
+/**
+ * A parent changes their own PIN from the app: the current PIN is checked first (failures count like a wrong login).
+ * Only that parent's PIN changes – the family code, the other parent and the devices stay signed in.
+ */
+export function changePin(parentId: string, current: string, next: string, ip: string): 'ok' | 'wrong' | 'invalid' {
+  const cfg = config()
+  const stored = cfg.parentPins[parentId]
+  if (!stored || !verifySecret(current, stored)) {
+    recordFailure(ip)
+    return 'wrong'
+  }
+  if (!/^\d{4,8}$/.test(next)) return 'invalid'
+  cfg.parentPins[parentId] = hashSecret(next)
+  writeFileSync(CONFIG, JSON.stringify(cfg, null, 2), { mode: 0o600 })
+  return 'ok'
+}
+
 export function parentLogout(s: Session) {
   db.prepare('UPDATE sessions SET parent_id = NULL, parent_until = NULL WHERE token_hash = ?').run(s.tokenHash)
 }

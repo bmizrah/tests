@@ -9,6 +9,7 @@ The user is new to Claude Code: explain steps simply, in Hebrew, one step at a t
 - Exposed to the family via **Tailscale Funnel** on port 8787 (never store the URL in the repo).
 - On that laptop PowerShell blocks `npm.ps1` → always tell the user to use **`npm.cmd`**.
 - Server control on the laptop: double-click files in `app\scripts\windows\` (`update.cmd` = pull+install+build+restart, `status.cmd`, `restart.cmd`, `install-autostart.cmd` = Task Scheduler task `BayitServer`, runs hidden at logon, log in `app\data\server.log`).
+- A parent changes their own PIN in the app: ⚙️ Settings → 🔒 (current PIN first; only that PIN changes). `npm run setup` resets everything (family code too) and signs every device out.
 - Test mode for playing with the kids: parent → Family tab → 🧪 (server snapshot + restore, time travel for deposits, reset activity).
 
 ## Layout

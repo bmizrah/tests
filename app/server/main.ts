@@ -20,7 +20,7 @@ import { shufersalCode } from '../src/lib/shufersalCart'
 import type { AgendaItem, AppState, FamilyCoupon } from '../src/types'
 import { DATE, TIME } from '../src/lib/schedule'
 import {
-  clientIp, getSession, isConfigured, login, logout, parentLogin, parentLogout, sessionCookie, tooManyAttempts, writeConfig,
+  clientIp, getSession, isConfigured, login, logout, changePin, parentLogin, parentLogout, sessionCookie, tooManyAttempts, writeConfig,
   type Session,
 } from './auth'
 import { DATA_DIR, kvGet, kvSet } from './db'
@@ -304,6 +304,16 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
       if (typeof memberId !== 'string' || typeof pin !== 'string' || !parentLogin(session, memberId, pin, ip))
         return send(res, 401, { error: 'קוד שגוי' })
       return send(res, 200, { parentId: memberId })
+    }
+    case 'POST /api/parent/pin': {
+      if (!session.parentId) return send(res, 403, { error: 'רק הורה' })
+      if (tooManyAttempts(ip)) return send(res, 429, { error: 'יותר מדי ניסיונות. נסו שוב בעוד רבע שעה' })
+      const { current, next } = await readJson(req)
+      if (typeof current !== 'string' || typeof next !== 'string') return send(res, 400, { error: 'בקשה לא תקינה' })
+      const r = changePin(session.parentId, current, next, ip)
+      if (r === 'wrong') return send(res, 401, { error: 'הקוד הנוכחי לא נכון' })
+      if (r === 'invalid') return send(res, 400, { error: 'קוד חדש: 4–8 ספרות' })
+      return send(res, 200, { ok: true })
     }
     case 'DELETE /api/parent':
       parentLogout(session)

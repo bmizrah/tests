@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Avatar, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
 import { children } from '../lib/game'
-import { useStore } from '../store'
+import { api, useStore } from '../store'
 import type { Reward, Role, WalletSettings } from '../types'
 
 const num = (v: string) => Math.max(0, Number(v) || 0)
@@ -24,6 +24,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet open onClose={onClose} title="⚙️ הגדרות">
+      <ChangePin />
       <Section title="שם המטבע">
         <input className={inputCls} value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="למשל: מיזרחים" />
         <p className="text-xs text-slate-400 mt-1 px-1">רעיון: לתת לילדים לבחור את השם 🙂</p>
@@ -135,5 +136,52 @@ function RewardForm({ reward, currency, onClose }: { reward: Partial<Reward>; cu
         <button className={btnGhost} onClick={onClose}>ביטול</button>
       </div>
     </Sheet>
+  )
+}
+
+/** "🔒 My parent code": the signed-in parent changes their own PIN (current PIN first). */
+function ChangePin() {
+  const { state, parentId } = useStore()
+  const [open, setOpen] = useState(false)
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [again, setAgain] = useState('')
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const me = state.members.find((m) => m.id === parentId)
+  if (!me) return null
+  const valid = /^\d{4,8}$/.test(next) && next === again && current.length >= 4
+  const save = async () => {
+    setBusy(true)
+    const r = await api<{ ok?: boolean; error?: string }>('/api/parent/pin', { method: 'POST', json: { current, next } })
+    setBusy(false)
+    if (r.ok) { setMsg({ ok: true, text: '✓ הקוד הוחלף. מעכשיו נכנסים עם הקוד החדש.' }); setCurrent(''); setNext(''); setAgain(''); setOpen(false) }
+    else setMsg({ ok: false, text: r.data.error ?? 'לא הצלחנו להחליף' })
+  }
+  const pin = (v: string, set: (v: string) => void, label: string) => (
+    <label className="grid gap-1">
+      <span className="text-sm font-medium">{label}</span>
+      <input type="password" inputMode="numeric" autoComplete="off" maxLength={8} className={inputCls} value={v} onChange={(e) => set(e.target.value.replace(/\D/g, ''))} />
+    </label>
+  )
+  return (
+    <Section title={`🔒 קוד ההורה של ${me.name}`}>
+      {msg && <div className={`text-sm rounded-xl p-2 mb-2 ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-700'}`}>{msg.text}</div>}
+      {!open ? (
+        <button className={`${btnGhost} w-full`} onClick={() => { setOpen(true); setMsg(null) }}>להחליף את הקוד שלי</button>
+      ) : (
+        <div className="bg-slate-50 rounded-2xl p-3 grid gap-2">
+          {pin(current, setCurrent, 'הקוד הנוכחי')}
+          {pin(next, setNext, 'קוד חדש (4–8 ספרות)')}
+          {pin(again, setAgain, 'שוב את הקוד החדש')}
+          {again.length > 0 && next !== again && <div className="text-xs text-rose-600">הקודים החדשים לא זהים</div>}
+          <p className="text-xs text-slate-500">משנה רק את הקוד שלך. קוד המשפחה והטלפונים המחוברים לא משתנים. כדאי קוד שהילדים לא מכירים (לא תאריך לידה).</p>
+          <div className="flex gap-2">
+            <button className={`${btnPrimary} flex-1`} disabled={!valid || busy} onClick={save}>{busy ? 'שומר…' : 'להחליף'}</button>
+            <button className={btnGhost} onClick={() => setOpen(false)}>ביטול</button>
+          </div>
+        </div>
+      )}
+    </Section>
   )
 }
