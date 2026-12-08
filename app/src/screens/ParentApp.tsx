@@ -10,8 +10,9 @@ import { Shopping } from './Shopping'
 import { Testing } from './Testing'
 import { ParentWallets } from './Wallet'
 import { Approvals } from './Approvals'
+import { Schedule } from './Schedule'
 
-type TabId = 'approve' | 'tasks' | 'wallets' | 'groceries' | 'family'
+type TabId = 'approve' | 'tasks' | 'week' | 'wallets' | 'groceries' | 'family'
 
 const KIND_LABEL: Record<TaskKind, string> = {
   routine: 'שגרה',
@@ -45,6 +46,7 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
       <main className="max-w-xl mx-auto px-4 pt-5">
         {tab === 'approve' && <Approvals />}
         {tab === 'tasks' && <Tasks member={member} />}
+        {tab === 'week' && <Schedule member={member} parent />}
         {tab === 'wallets' && <ParentWallets />}
         {tab === 'groceries' && <Shopping member={member} isParent />}
         {tab === 'family' && (<><Family /><GoalEditor /><Testing /></>)}
@@ -52,6 +54,7 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
       <BottomNav active={tab} onChange={setTab} tabs={[
         { id: 'approve', label: 'אישורים', icon: '✔️', badge: pendingCount },
         { id: 'tasks', label: 'משימות', icon: '📋' },
+        { id: 'week', label: 'השבוע', icon: '📅' },
         { id: 'wallets', label: 'ארנקים', icon: '💰' },
         { id: 'groceries', label: 'קניות', icon: '🛒', badge: state.shopping.items.length },
         { id: 'family', label: 'משפחה', icon: '🏠' },

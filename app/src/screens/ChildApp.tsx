@@ -7,9 +7,10 @@ import type { Member } from '../types'
 import { Family } from './Family'
 import { Shopping } from './Shopping'
 import { KidMoney } from './Wallet'
+import { Schedule, TodayActivities } from './Schedule'
 import { uploadPhoto } from '../browser/photo'
 
-type TabId = 'home' | 'study' | 'shop' | 'groceries' | 'family'
+type TabId = 'home' | 'study' | 'week' | 'shop' | 'groceries' | 'family'
 
 export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () => void }) {
   const { state, dispatch } = useStore()
@@ -104,6 +105,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
         {tab === 'home' && (
           <>
             <Reminders member={member} />
+            <TodayActivities member={member} onOpen={() => setTab('week')} />
             <ParentNotes member={member} currency={cur} />
             {teen && <WeekBanner member={member} />}
             <Section title="השגרה שלי" aside={`${lists.routine.filter((i) => i.done).length}/${lists.routine.length}`}>
@@ -121,6 +123,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
           </>
         )}
         {tab === 'study' && <Study member={member} skin={skin} card={card} />}
+        {tab === 'week' && <Schedule member={member} parent={false} />}
         {tab === 'shop' && <MoneyTab member={member} coins={coins} onBuy={(t) => flash(t)} />}
         {tab === 'groceries' && <Shopping member={member} isParent={false} />}
         {tab === 'family' && <Family />}
@@ -129,6 +132,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
       <BottomNav dark={teen} active={tab} onChange={setTab} tabs={[
         { id: 'home', label: 'משימות', icon: '✅' },
         { id: 'study', label: 'לימודים', icon: '📚', badge: homeworkOpen },
+        { id: 'week', label: 'השבוע', icon: '📅' },
         { id: 'shop', label: 'ארנק', icon: '💰' },
         { id: 'groceries', label: 'קניות', icon: '🛒' },
         { id: 'family', label: 'משפחה', icon: '🏠' },

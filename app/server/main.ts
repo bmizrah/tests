@@ -17,7 +17,8 @@ import { ACTION_TYPES, migrate, reducer, requiresParent, type Action } from '../
 import { createSeed } from '../src/seed'
 import { dayOf, parseFredCsv } from '../src/lib/market'
 import { shufersalCode } from '../src/lib/shufersalCart'
-import type { AppState, FamilyCoupon } from '../src/types'
+import type { AgendaItem, AppState, FamilyCoupon } from '../src/types'
+import { DATE, TIME } from '../src/lib/schedule'
 import {
   clientIp, getSession, isConfigured, login, logout, parentLogin, parentLogout, sessionCookie, tooManyAttempts, writeConfig,
   type Session,
@@ -224,6 +225,28 @@ function servePhoto(res: ServerResponse, id: string) {
   createReadStream(file).pipe(res)
 }
 
+// ---------- 💑 the parents' own board ----------
+// Stored apart from the family state (which goes to every device), and served only to a signed-in parent.
+
+const agenda = () => kvGet<AgendaItem[]>('agenda') ?? []
+
+function cleanAgendaItem(x: unknown, by: string): AgendaItem | null {
+  if (!x || typeof x !== 'object') return null
+  const v = x as Record<string, unknown>
+  const str = (s: unknown, max: number) => (typeof s === 'string' ? s.trim().slice(0, max) : '')
+  const title = str(v.title, 60)
+  const date = typeof v.date === 'string' && DATE.test(v.date) ? v.date : undefined
+  const days = Array.isArray(v.days) ? [...new Set(v.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() as number[] : []
+  if (!title || (!date && !days.length)) return null
+  const time = TIME.test(str(v.time, 5)) ? str(v.time, 5) : undefined
+  const end = TIME.test(str(v.end, 5)) && time && str(v.end, 5) > time ? str(v.end, 5) : undefined
+  return {
+    id: typeof v.id === 'string' && /^[a-f0-9]{12,24}$/.test(v.id) ? v.id : randomBytes(8).toString('hex'),
+    title, icon: str(v.icon, 8) || '💑', days: date ? [] : days, date, time, end,
+    note: str(v.note, 120) || undefined, by, createdAt: Date.now(),
+  }
+}
+
 const isHttps = (req: IncomingMessage) => req.headers['x-forwarded-proto'] === 'https'
 
 const MIME: Record<string, string> = {
@@ -318,6 +341,26 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
       const { c } = await readJson(req, 1_000_000)
       if (!Array.isArray(c)) return send(res, 400, { error: 'פעולה לא תקינה' })
       return send(res, 200, { count: storeCoupons(c) })
+    }
+    case 'GET /api/agenda':
+      if (!session.parentId) return send(res, 403, { error: 'רק הורה' })
+      return send(res, 200, { items: agenda() })
+    case 'POST /api/agenda': {
+      if (!session.parentId) return send(res, 403, { error: 'רק הורה' })
+      const { item, remove } = await readJson(req)
+      let items = agenda()
+      if (typeof remove === 'string') items = items.filter((i) => i.id !== remove)
+      else {
+        const clean = cleanAgendaItem(item, session.parentId)
+        if (!clean) return send(res, 400, { error: 'חסר שם, או יום' })
+        const old = items.find((i) => i.id === clean.id)
+        items = old ? items.map((i) => (i.id === clean.id ? { ...clean, by: old.by, createdAt: old.createdAt } : i)) : [...items, clean]
+      }
+      // Old one-time items fall off after a month.
+      const monthAgo = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10)
+      items = items.filter((i) => !i.date || i.date >= monthAgo).slice(-300)
+      kvSet('agenda', items)
+      return send(res, 200, { items })
     }
     case 'GET /api/coupons/token':
       if (!session.parentId) return send(res, 403, { error: 'רק הורה' })

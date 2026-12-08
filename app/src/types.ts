@@ -194,6 +194,56 @@ export interface ExtraMoney {
   at: number
 }
 
+/**
+ * A class / private lesson / event on the family board (📅). Weekly (`days`) or one time (`date`).
+ * Everyone sees it; only parents add and change it.
+ */
+export interface Activity {
+  id: string
+  title: string
+  icon: string
+  /** Who goes (children and/or parents). */
+  memberIds: string[]
+  /** Weekdays (0 = Sunday). Ignored when `date` is set. */
+  days: number[]
+  /** One-time event: YYYY-MM-DD. */
+  date?: string
+  /** HH:MM */
+  time: string
+  end?: string
+  place?: string
+  /** Who drives there / back: a parent's id, 'carpool', 'self'; empty = not decided. */
+  rideTo?: string
+  rideBack?: string
+  /** No ride needed at all (at school, online…). */
+  noRide?: boolean
+  /** Changed for one day only: date → who drives. */
+  rides?: Record<string, { to?: string; back?: string }>
+  /** What to take (🥪 food, 💧 water…). */
+  bring?: string[]
+  note?: string
+  /** Weekly: season start / end (YYYY-MM-DD). */
+  from?: string
+  until?: string
+  /** Weekly: dates it doesn't happen. */
+  skip?: string[]
+  createdAt: number
+}
+
+/** Just for the two parents (💑) – kept on the server apart from the family state; children never receive it. */
+export interface AgendaItem {
+  id: string
+  title: string
+  icon: string
+  days: number[]
+  date?: string
+  time?: string
+  end?: string
+  note?: string
+  by: string
+  createdAt: number
+}
+
 /** A reminder a parent sent to a child ("🔔 you still haven't…"). Shown until the child taps "got it". */
 export interface Nudge {
   id: string
@@ -307,6 +357,7 @@ export interface AppState {
   savingsGoals?: Record<string, SavingsGoal>
   nudges?: Nudge[]
   moneyRequests?: MoneyRequest[]
+  activities?: Activity[]
   extras?: ExtraMoney[]
   /** Kept up to date by the server (FRED). */
   market?: MarketData

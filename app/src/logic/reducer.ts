@@ -6,11 +6,12 @@
 import { addDays, coinsOf, dayKey, homeworkPoints, periodKey, taskPoints } from '../lib/game'
 import { indexAt } from '../lib/market'
 import { PHOTO_ID } from '../lib/photoId'
+import { DATE, TIME } from '../lib/schedule'
 import {
   addMonths, allowancePaid, convertedInMonth, depositValue, giftFor, round2, savingsInvested, unitsHeld, walletBalance,
 } from '../lib/wallet'
 import { createSeed, defaultWallet } from '../seed'
-import type { AppState, Completion, FamilyGoal, LedgerEntry, Reward, ShoppingItem, Task, WalletSettings } from '../types'
+import type { Activity, AppState, Completion, FamilyGoal, LedgerEntry, Reward, ShoppingItem, Task, WalletSettings } from '../types'
 
 export const MENTOR_POINTS = 20
 export const STUDY_SESSION_POINTS = 20
@@ -55,6 +56,11 @@ export type Action =
   | { type: 'resolveMoneyRequest'; id: string; pay: boolean; by: string }
   | { type: 'giveExtra'; memberId: string; amount: number; note: string; by: string }
   | { type: 'removeExtra'; id: string }
+  // family board (📅)
+  | { type: 'saveActivity'; activity: Partial<Activity> }
+  | { type: 'removeActivity'; id: string }
+  | { type: 'skipActivity'; id: string; date: string; skip: boolean }
+  | { type: 'setRide'; id: string; date: string; leg: 'to' | 'back'; who: string }
   // reminders
   | { type: 'nudge'; memberId: string; text: string; by: string }
   | { type: 'nudgeSeen'; id: string }
@@ -67,6 +73,7 @@ export const PARENT_ONLY: ReadonlySet<Action['type']> = new Set([
   'review', 'archiveTask', 'grant', 'cancelPurchase', 'setGoal', 'reset', 'shopToggleCart', 'shopCheckout',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings', 'payAllowance', 'payout',
   'resetActivity', 'timeTravel', 'nudge', 'adjust', 'resolveMoneyRequest', 'giveExtra', 'removeExtra',
+  'saveActivity', 'removeActivity', 'skipActivity', 'setRide',
 ])
 
 /** Every action type – the server rejects anything else. */
@@ -74,7 +81,7 @@ export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>
   'complete', 'undo', 'mentor', 'review', 'addTask', 'archiveTask', 'addTest', 'buy', 'grant', 'cancelPurchase',
   'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
-  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra',
+  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra', 'saveActivity', 'removeActivity', 'skipActivity', 'setRide',
   'resetActivity', 'timeTravel',
 ])
 
@@ -96,6 +103,44 @@ export function migrate(s: AppState): AppState {
     ledger: s.ledger ?? [],
     deposits: s.deposits ?? [],
     settings: { ...s.settings, wallet: walletWithDefaults(s.settings.wallet) },
+  }
+}
+
+function cleanRide(state: AppState, who: unknown): string {
+  if (who === 'carpool' || who === 'self') return who
+  return typeof who === 'string' && state.members.some((m) => m.id === who && m.role === 'parent') ? who : ''
+}
+
+/** A board item as the parents typed it, checked and trimmed – or null if it can't be saved. */
+function cleanActivity(state: AppState, x: Partial<Activity> | undefined): Activity | null {
+  if (!x || typeof x !== 'object') return null
+  const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+  const title = str(x.title, 60)
+  const time = str(x.time, 5)
+  const memberIds = Array.isArray(x.memberIds) ? x.memberIds.filter((id) => state.members.some((m) => m.id === id)) : []
+  const date = typeof x.date === 'string' && DATE.test(x.date) ? x.date : undefined
+  const days = Array.isArray(x.days) ? [...new Set(x.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : []
+  if (!title || !TIME.test(time) || !memberIds.length || (!date && !days.length)) return null
+  const end = str(x.end, 5)
+  const day = (v: unknown) => (typeof v === 'string' && DATE.test(v) ? v : undefined)
+  return {
+    id: typeof x.id === 'string' && x.id ? x.id.slice(0, 40) : uid(),
+    title,
+    icon: str(x.icon, 8) || '📅',
+    memberIds,
+    days: date ? [] : days,
+    date,
+    time,
+    end: TIME.test(end) && end > time ? end : undefined,
+    place: str(x.place, 60) || undefined,
+    rideTo: x.noRide ? undefined : cleanRide(state, x.rideTo) || undefined,
+    rideBack: x.noRide ? undefined : cleanRide(state, x.rideBack) || undefined,
+    noRide: x.noRide ? true : undefined,
+    bring: Array.isArray(x.bring) ? x.bring.map((b) => str(b, 30)).filter(Boolean).slice(0, 10) : undefined,
+    note: str(x.note, 120) || undefined,
+    from: date ? undefined : day(x.from),
+    until: date ? undefined : day(x.until),
+    createdAt: Date.now(),
   }
 }
 
@@ -331,6 +376,41 @@ export function reducer(state: AppState, a: Action): AppState {
     }
     case 'removeExtra':
       return { ...state, extras: (state.extras ?? []).filter((x) => x.id !== a.id) }
+    case 'saveActivity': {
+      const a0 = cleanActivity(state, a.activity)
+      if (!a0) return state
+      const list = state.activities ?? []
+      const old = list.find((x) => x.id === a0.id)
+      const next: Activity = old ? { ...a0, skip: old.skip, rides: old.rides, createdAt: old.createdAt } : a0
+      return { ...state, activities: old ? list.map((x) => (x.id === next.id ? next : x)) : [...list, next] }
+    }
+    case 'removeActivity':
+      return { ...state, activities: (state.activities ?? []).filter((x) => x.id !== a.id) }
+    case 'skipActivity': {
+      if (!DATE.test(a.date)) return state
+      return {
+        ...state,
+        activities: (state.activities ?? []).map((x) => {
+          if (x.id !== a.id) return x
+          const skip = (x.skip ?? []).filter((d) => d !== a.date && d >= addDays(dayKey(), -30))
+          return { ...x, skip: a.skip ? [...skip, a.date] : skip }
+        }),
+      }
+    }
+    case 'setRide': {
+      if (!DATE.test(a.date) || (a.leg !== 'to' && a.leg !== 'back')) return state
+      const who = cleanRide(state, a.who)
+      return {
+        ...state,
+        activities: (state.activities ?? []).map((x) => {
+          if (x.id !== a.id) return x
+          // Keep only recent per-day changes.
+          const rides = Object.fromEntries(Object.entries(x.rides ?? {}).filter(([d]) => d >= addDays(dayKey(), -30)))
+          rides[a.date] = { ...rides[a.date], [a.leg]: who }
+          return { ...x, rides }
+        }),
+      }
+    }
     case 'convertCoins': {
       const w = state.settings.wallet
       const coins = Math.floor(a.coins)

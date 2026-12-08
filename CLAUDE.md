@@ -17,6 +17,7 @@ The user is new to Claude Code: explain steps simply, in Hebrew, one step at a t
   - `lib/game.ts` – points, levels, streaks, chore rotation; `taskPoints` = per-child (age-adjusted) points
   - `lib/wallet.ts` – pocket money + savings math ("bank of dad": deposits track the real S&P 500, dad's gift = as much as deposited on the gift date)
   - `lib/market.ts` – S&P 500 closes (FRED series SP500, synced by the server into `state.market`) – shared so browser and server value savings alike
+  - `lib/schedule.ts` – family board (📅 classes, lessons, events, rides). Parents-only items (💑) live in kv `agenda` on the server, never in the shared state
   - `agePack.ts` – age-appropriate task pack parents can add
   - `screens/` – ChildApp (kid/teen skins), ParentApp, Family, Shopping, Wallet (kid money + parent wallets), Settings (parents)
 - `app/server` – Node (≥22.13) HTTP server: SQLite (`node:sqlite`) in `app/data`, Server-Sent Events for live sync, family code + parent PIN auth, daily Shufersal catalog sync
