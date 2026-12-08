@@ -232,6 +232,13 @@ export interface Activity {
   createdAt: number
 }
 
+/** Someone else who can drive the kids (סבתא, a neighbour…) – chosen in "who drives". */
+export interface Driver {
+  id: string
+  name: string
+  icon: string
+}
+
 /** Just for the two parents (💑) – kept on the server apart from the family state; children never receive it. */
 export interface AgendaItem {
   id: string
@@ -360,6 +367,7 @@ export interface AppState {
   nudges?: Nudge[]
   moneyRequests?: MoneyRequest[]
   activities?: Activity[]
+  drivers?: Driver[]
   extras?: ExtraMoney[]
   /** Kept up to date by the server (FRED). */
   market?: MarketData

@@ -10,6 +10,7 @@ import { Shopping } from './Shopping'
 import { Testing } from './Testing'
 import { ParentWallets } from './Wallet'
 import { Approvals } from './Approvals'
+import { IconPicker } from '../components/IconPicker'
 import { Schedule } from './Schedule'
 
 type TabId = 'approve' | 'tasks' | 'week' | 'wallets' | 'groceries' | 'family'
@@ -350,9 +351,6 @@ function MergeSheet({ group, who, onClose, onKeepAll }: { group: Task[]; who: (t
   )
 }
 
-/** The last character the parent typed (an emoji can be several code points). */
-const lastGrapheme = (v: string) => [...new Intl.Segmenter().segment(v.trim())].pop()?.segment ?? ''
-
 const ICON_GROUPS: { name: string; icons: string[] }[] = [
   { name: 'גוף והיגיינה', icons: ['🪥', '🚿', '🛁', '🧼', '💇', '💊', '😴', '🌅'] },
   { name: 'חדר ובגדים', icons: ['🛏️', '🧸', '👕', '🧦', '👟', '🧺', '📦', '🪟'] },
@@ -405,26 +403,7 @@ function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: ()
       <Field label="מה המשימה?">
         <input className={inputCls} value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="למשל: להאכיל את הכלב" />
       </Field>
-      <Field group label="אייקון">
-        <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-100 p-2 grid gap-2">
-          {ICON_GROUPS.map((g) => (
-            <div key={g.name}>
-              <div className="text-xs text-slate-400 mb-1">{g.name}</div>
-              <div className="flex flex-wrap gap-1">
-                {g.icons.map((i) => (
-                  <button key={i} onClick={() => set('icon', i)} className={`w-10 h-10 rounded-xl text-xl ${f.icon === i ? 'bg-indigo-100 ring-2 ring-indigo-400' : 'bg-slate-50'}`}>{i}</button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-        <label className="flex items-center gap-2 mt-2 text-sm text-slate-600">
-          <span>או אייקון משלכם:</span>
-          <input className="w-16 rounded-lg border border-slate-200 px-2 py-1 text-center text-xl" value={f.icon} maxLength={8}
-            onChange={(e) => set('icon', lastGrapheme(e.target.value) || f.icon)} />
-          <span className="text-xs text-slate-400">(מקלדת אימוג'י)</span>
-        </label>
-      </Field>
+      <Field group label="אייקון"><IconPicker groups={ICON_GROUPS} value={f.icon} onChange={(i) => set('icon', i)} /></Field>
       {!homework && (
         <Field label="סוג">
           <select className={inputCls} value={f.kind} onChange={(e) => setKind(e.target.value as TaskKind)}>

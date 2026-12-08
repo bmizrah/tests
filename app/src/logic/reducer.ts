@@ -61,6 +61,8 @@ export type Action =
   | { type: 'removeActivity'; id: string }
   | { type: 'skipActivity'; id: string; date: string; skip: boolean }
   | { type: 'setRide'; id: string; date: string; leg: 'to' | 'back'; who: string }
+  | { type: 'saveDriver'; name: string; icon: string }
+  | { type: 'removeDriver'; id: string }
   // reminders
   | { type: 'nudge'; memberId: string; text: string; by: string }
   | { type: 'nudgeSeen'; id: string }
@@ -73,7 +75,7 @@ export const PARENT_ONLY: ReadonlySet<Action['type']> = new Set([
   'review', 'archiveTask', 'grant', 'cancelPurchase', 'setGoal', 'reset', 'shopToggleCart', 'shopCheckout',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings', 'payAllowance', 'payout',
   'resetActivity', 'timeTravel', 'nudge', 'adjust', 'resolveMoneyRequest', 'giveExtra', 'removeExtra',
-  'saveActivity', 'removeActivity', 'skipActivity', 'setRide',
+  'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver',
 ])
 
 /** Every action type – the server rejects anything else. */
@@ -81,7 +83,7 @@ export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>
   'complete', 'undo', 'mentor', 'review', 'addTask', 'archiveTask', 'addTest', 'buy', 'grant', 'cancelPurchase',
   'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
-  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra', 'saveActivity', 'removeActivity', 'skipActivity', 'setRide',
+  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra', 'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver',
   'resetActivity', 'timeTravel',
 ])
 
@@ -107,7 +109,8 @@ export function migrate(s: AppState): AppState {
 }
 
 function cleanRide(state: AppState, who: unknown): string {
-  if (who === 'carpool' || who === 'self') return who
+  if (who === 'carpool' || who === 'self' || who === 'taxi') return who
+  if (typeof who === 'string' && who.startsWith('d:') && state.drivers?.some((d) => `d:${d.id}` === who)) return who
   return typeof who === 'string' && state.members.some((m) => m.id === who && m.role === 'parent') ? who : ''
 }
 
@@ -413,6 +416,14 @@ export function reducer(state: AppState, a: Action): AppState {
         }),
       }
     }
+    case 'saveDriver': {
+      const name = String(a.name ?? '').trim().slice(0, 30)
+      const icon = String(a.icon ?? '').trim().slice(0, 8) || '🚗'
+      if (!name || (state.drivers ?? []).some((d) => d.name === name)) return state
+      return { ...state, drivers: [...(state.drivers ?? []), { id: uid(), name, icon }].slice(-20) }
+    }
+    case 'removeDriver':
+      return { ...state, drivers: (state.drivers ?? []).filter((d) => d.id !== a.id) }
     case 'convertCoins': {
       const w = state.settings.wallet
       const coins = Math.floor(a.coins)

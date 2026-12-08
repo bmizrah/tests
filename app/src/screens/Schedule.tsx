@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { Avatar, Empty, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
 import { HE_DAY_LETTERS, addDays, dayKey, parseDay } from '../lib/game'
 import {
-  ACTIVITY_ICONS, AGENDA_ICONS, BRING_PRESETS, RIDE_CARPOOL, RIDE_SELF, agendaOn, dayActivities, dayTitle,
+  ACTIVITY_ICONS, AGENDA_ICONS, BRING_PRESETS, agendaOn, rideOptions, dayActivities, dayTitle,
   missingRides, rideLabel, shortDate, weekDays, whenLabel, type Occurrence,
 } from '../lib/schedule'
 import { api, useStore } from '../store'
+import { IconPicker } from '../components/IconPicker'
 import type { Activity, AgendaItem, Member } from '../types'
 
 // ---------- 💑 the parents' own items (fetched only by a signed-in parent) ----------
@@ -209,16 +210,9 @@ function ActivityCard({ occ, me, onOpen }: { occ: Occurrence; me?: string; onOpe
   )
 }
 
-const RIDE_OPTIONS = (parents: Member[]) => [
-  ...parents.map((p) => ({ id: p.id, label: p.name })),
-  { id: RIDE_CARPOOL, label: 'הסעה משותפת' },
-  { id: RIDE_SELF, label: 'לבד / ברגל' },
-]
-
 /** Who drives on this day only (the activity's usual driver stays). */
 function RidePicker({ occ, leg, compact }: { occ: Occurrence; leg: 'to' | 'back'; compact?: boolean }) {
   const { state, dispatch } = useStore()
-  const parents = state.members.filter((m) => m.role === 'parent')
   const current = leg === 'to' ? occ.rideTo : occ.rideBack
   const kids = occ.activity.memberIds.map((id) => state.members.find((m) => m.id === id)?.name).filter(Boolean).join(', ')
   return (
@@ -227,7 +221,7 @@ function RidePicker({ occ, leg, compact }: { occ: Occurrence; leg: 'to' | 'back'
         {compact ? `${occ.activity.time} ${occ.activity.icon} ${kids} – ${leg === 'to' ? 'הלוך' : 'חזור'}:` : leg === 'to' ? '🚗 הלוך' : '🚗 חזור'}
       </span>
       <div className="flex gap-1 flex-wrap">
-        {RIDE_OPTIONS(parents).map((o) => (
+        {rideOptions(state).map((o) => (
           <button key={o.id} onClick={() => dispatch({ type: 'setRide', id: occ.activity.id, date: occ.date, leg, who: current === o.id ? '' : o.id })}
             className={`rounded-full px-2.5 py-1 text-xs border ${current === o.id ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-200'}`}>
             {o.label}
@@ -276,16 +270,6 @@ function DaysPicker({ days, onChange }: { days: number[]; onChange: (d: number[]
   )
 }
 
-function IconRow({ icons, value, onChange }: { icons: string[]; value?: string; onChange: (i: string) => void }) {
-  return (
-    <div className="flex flex-wrap gap-1">
-      {icons.map((i) => (
-        <button key={i} type="button" onClick={() => onChange(i)} className={`w-10 h-10 rounded-xl text-xl ${value === i ? 'bg-indigo-100 ring-2 ring-indigo-400' : 'bg-slate-50'}`}>{i}</button>
-      ))}
-    </div>
-  )
-}
-
 function RepeatPicker({ weekly, date, days, onWeekly, onDate, onDays }: {
   weekly: boolean; date?: string; days: number[]; onWeekly: (w: boolean) => void; onDate: (d: string) => void; onDays: (d: number[]) => void
 }) {
@@ -302,7 +286,6 @@ function RepeatPicker({ weekly, date, days, onWeekly, onDate, onDays }: {
 
 function ActivityForm({ initial, onClose }: { initial: Partial<Activity>; onClose: () => void }) {
   const { state, dispatch } = useStore()
-  const parents = state.members.filter((m) => m.role === 'parent')
   const [f, setF] = useState<Partial<Activity>>({ bring: [], ...initial })
   const [weekly, setWeekly] = useState(initial.id ? !initial.date : false)
   const [custom, setCustom] = useState('')
@@ -322,7 +305,7 @@ function ActivityForm({ initial, onClose }: { initial: Partial<Activity>; onClos
   const ride = (leg: 'rideTo' | 'rideBack') => (
     <select className={inputCls} value={f[leg] ?? ''} onChange={(e) => set(leg, e.target.value || undefined)}>
       <option value="">עוד לא יודעים</option>
-      {RIDE_OPTIONS(parents).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+      {rideOptions(state).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
     </select>
   )
   return (
@@ -330,7 +313,7 @@ function ActivityForm({ initial, onClose }: { initial: Partial<Activity>; onClos
       <Field label="מה?">
         <input className={inputCls} value={f.title ?? ''} onChange={(e) => set('title', e.target.value)} placeholder="למשל: כדורגל, אנגלית, הלכתי לשחות, אמא באילת" />
       </Field>
-      <Field group label="אייקון"><IconRow icons={ACTIVITY_ICONS} value={f.icon} onChange={(i) => set('icon', i)} /></Field>
+      <Field group label="אייקון"><IconPicker groups={ACTIVITY_ICONS} value={f.icon} onChange={(i) => set('icon', i)} /></Field>
       <Field group label="מי? (אפשר גם אתם)">
         <div className="flex flex-wrap gap-2">
           {state.members.map((m) => (
@@ -376,6 +359,7 @@ function ActivityForm({ initial, onClose }: { initial: Partial<Activity>; onClos
             <label className="grid gap-1"><span className="text-xs text-slate-500">חזור</span>{ride('rideBack')}</label>
           </div>
         )}
+        {!f.noRide && <Drivers />}
       </Field>}
       {!onlyParents && <Field group label="🎒 מה לקחת?">
         <div className="flex flex-wrap gap-1.5">
@@ -421,7 +405,7 @@ function AgendaForm({ initial, onClose, onSave, onRemove }: {
       <Field label="מה?">
         <input className={inputCls} value={f.title ?? ''} onChange={(e) => set('title', e.target.value)} placeholder="למשל: ערב זוגי, ארוחה עם חברים" />
       </Field>
-      <Field group label="אייקון"><IconRow icons={AGENDA_ICONS} value={f.icon} onChange={(i) => set('icon', i)} /></Field>
+      <Field group label="אייקון"><IconPicker groups={AGENDA_ICONS} value={f.icon} onChange={(i) => set('icon', i)} /></Field>
       <Field group label="מתי?">
         <RepeatPicker weekly={weekly} date={f.date} days={f.days ?? []}
           onWeekly={(w) => { setWeekly(w); if (!w && !f.date) set('date', dayKey()) }} onDate={(d) => set('date', d)} onDays={(d) => set('days', d)} />
@@ -453,6 +437,43 @@ function DeleteButton({ label, onDelete }: { label: string; onDelete: () => void
     </div>
   ) : (
     <button className="w-full mt-3 text-rose-600 text-sm py-2" onClick={() => setSure(true)}>🗑️ {label}</button>
+  )
+}
+
+
+/** Other people who drive the kids (grandma, a neighbour…) – added once, then picked like a parent. */
+function Drivers() {
+  const { state, dispatch } = useStore()
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [icon, setIcon] = useState('👵')
+  const list = state.drivers ?? []
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="text-sm text-indigo-600 mt-2">
+        + עוד מסיעים (סבתא, שכנים…){list.length ? ` · ${list.map((d) => d.icon + ' ' + d.name).join(', ')}` : ''}
+      </button>
+    )
+  }
+  return (
+    <div className="mt-2 rounded-xl bg-slate-50 border border-slate-200 p-2.5">
+      <div className="text-xs text-slate-500 mb-2">מי עוד מסיע את הילדים? (מופיע לבחירה בכל החוגים)</div>
+      {list.map((d) => (
+        <div key={d.id} className="flex items-center gap-2 py-1 text-sm">
+          <span className="text-lg">{d.icon}</span><span className="flex-1">{d.name}</span>
+          <button type="button" onClick={() => dispatch({ type: 'removeDriver', id: d.id })} className="text-slate-400 px-2" aria-label={`להסיר את ${d.name}`}>✕</button>
+        </div>
+      ))}
+      <div className="flex gap-1 my-2">
+        {['👵', '👴', '👩', '👨', '🧑', '🚐'].map((i) => (
+          <button key={i} type="button" onClick={() => setIcon(i)} className={`w-9 h-9 rounded-lg text-lg ${icon === i ? 'bg-indigo-100 ring-2 ring-indigo-400' : 'bg-white'}`}>{i}</button>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="למשל: סבתא, השכנה" maxLength={30} />
+        <button type="button" className={btnPrimary} disabled={!name.trim()} onClick={() => { dispatch({ type: 'saveDriver', name, icon }); setName('') }}>הוספה</button>
+      </div>
+    </div>
   )
 }
 

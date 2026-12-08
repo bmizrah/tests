@@ -10,11 +10,34 @@ export const DATE = /^\d{4}-\d{2}-\d{2}$/
 /** Who drives: a parent's id, or one of these. Empty = nobody decided yet. */
 export const RIDE_CARPOOL = 'carpool'
 export const RIDE_SELF = 'self'
+export const RIDE_TAXI = 'taxi'
+/** Another driver from `state.drivers`: 'd:<id>'. */
+export const driverRide = (id: string) => `d:${id}`
+
+/** Everyone who can be picked as the driver: parents, other drivers (סבתא…), carpool, taxi, on their own. */
+export function rideOptions(state: AppState): { id: string; label: string }[] {
+  return [
+    ...state.members.filter((m) => m.role === 'parent').map((p) => ({ id: p.id, label: p.name })),
+    ...(state.drivers ?? []).map((d) => ({ id: driverRide(d.id), label: `${d.icon} ${d.name}` })),
+    { id: RIDE_CARPOOL, label: '👥 הסעה משותפת' },
+    { id: RIDE_TAXI, label: '🚕 מונית (Gett)' },
+    { id: RIDE_SELF, label: '🚶 לבד / ברגל' },
+  ]
+}
 
 export const BRING_PRESETS = ['🥪 אוכל', '💧 בקבוק מים', '👕 בגדי ספורט', '⚽ ציוד', '📖 ספר / מחברת', '💰 כסף', '📄 אישור הורים', '🩱 בגד ים']
 
-export const ACTIVITY_ICONS = ['⚽', '🏀', '🏊', '🤸', '🥋', '🎾', '🩰', '💃', '🎹', '🎸', '🥁', '🎨', '🇬🇧', '🧮', '📖', '🧪', '🏫', '🩺', '🦷', '🎂', '🎉', '🚌', '⛺', '🕍', '🏋️', '🧘', '🚴', '💼', '🏖️', '✈️', '🧳', '👵']
-export const AGENDA_ICONS = ['💑', '🍷', '🍽️', '🎬', '🎭', '☕', '🏋️', '🚶', '💼', '🩺', '🎂', '✈️', '🛍️', '📞']
+export const ACTIVITY_ICONS: { name: string; icons: string[] }[] = [
+  { name: 'ספורט', icons: ['⚽', '🏀', '🏐', '🎾', '🏊', '🤸', '🥋', '🩰', '💃', '🚴', '🏋️', '🧘', '⛸️', '🏇'] },
+  { name: 'מוזיקה ואומנות', icons: ['🎹', '🎸', '🥁', '🎻', '🎺', '🎤', '🎨', '🎭', '📷', '🧶'] },
+  { name: 'לימודים', icons: ['🇬🇧', '🧮', '📖', '✏️', '🧪', '💻', '♟️', '🏫', '🧠'] },
+  { name: 'בריאות', icons: ['🩺', '🦷', '👓', '💇', '💉', '🧑‍⚕️'] },
+  { name: 'משפחה וחברים', icons: ['🎂', '🎉', '🎁', '👵', '👴', '🤝', '🍽️', '🍕', '🛍️', '🕍', '🕯️', '🐶'] },
+  { name: 'עבודה ונסיעות', icons: ['💼', '🚗', '🚌', '✈️', '🏖️', '🧳', '⛺', '🏨'] },
+]
+export const AGENDA_ICONS: { name: string; icons: string[] }[] = [
+  { name: 'לנו', icons: ['💑', '🍷', '🍽️', '🎬', '🎭', '🎵', '☕', '🏋️', '🚶', '🧘', '💆', '💼', '🩺', '🎂', '✈️', '🏖️', '🛍️', '📞'] },
+]
 
 export interface Occurrence {
   activity: Activity
@@ -56,6 +79,11 @@ export function rideLabel(state: AppState, ride: string): string | null {
   if (!ride) return null
   if (ride === RIDE_CARPOOL) return 'הסעה משותפת'
   if (ride === RIDE_SELF) return 'לבד / ברגל'
+  if (ride === RIDE_TAXI) return '🚕 מונית (Gett)'
+  if (ride.startsWith('d:')) {
+    const d = state.drivers?.find((x) => driverRide(x.id) === ride)
+    return d ? `${d.icon} ${d.name}` : null
+  }
   return state.members.find((m) => m.id === ride)?.name ?? null
 }
 
