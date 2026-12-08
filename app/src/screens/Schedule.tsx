@@ -40,6 +40,8 @@ export function Schedule({ member, parent }: { member: Member; parent: boolean }
   const today = dayKey()
   const [day, setDay] = useState(today)
   const [filter, setFilter] = useState<Filter>('all')
+  // A child: only my things, or the whole family (never the parents' 💑 items – those never reach a child's phone).
+  const [mine, setMine] = useState(true)
   const [editing, setEditing] = useState<Partial<Activity> | null>(null)
   const [editingUs, setEditingUs] = useState<Partial<AgendaItem> | null>(null)
   const [open, setOpen] = useState<Occurrence | null>(null)
@@ -48,9 +50,7 @@ export function Schedule({ member, parent }: { member: Member; parent: boolean }
   const byId = (id: string) => state.members.find((m) => m.id === id)
 
   const forMember = parent ? (filter === 'all' || filter === 'us' ? undefined : filter) : member.id
-  const parentIds = state.members.filter((m) => m.role === 'parent').map((m) => m.id)
-  // A child sees their own things, and where mom and dad are.
-  const visible = (o: Occurrence) => parent || o.activity.memberIds.includes(member.id) || o.activity.memberIds.some((id) => parentIds.includes(id))
+  const visible = (o: Occurrence) => parent || !mine || o.activity.memberIds.includes(member.id)
   const occs = filter === 'us' ? [] : dayActivities(state, day, parent ? forMember : undefined).filter(visible)
   const ours = parent && (filter === 'all' || filter === 'us') ? agendaOn(agenda.items, day) : []
   const count = (d: string) => dayActivities(state, d, parent ? forMember : undefined).filter((o) => !o.cancelled && visible(o)).length + (parent && (filter === 'all' || filter === 'us') ? agendaOn(agenda.items, d).length : 0)
@@ -79,6 +79,13 @@ export function Schedule({ member, parent }: { member: Member; parent: boolean }
         <button onClick={() => setDay(addDays(day, 7))} className="w-8 h-8 rounded-full bg-white border border-slate-200 shrink-0" aria-label="שבוע הבא">‹</button>
       </div>
 
+      {!parent && (
+        <div className="grid grid-cols-2 gap-1 mb-3 bg-slate-200/60 rounded-full p-1">
+          {[{ v: true, label: '🙋 שלי' }, { v: false, label: '👨‍👩‍👧‍👦 כל המשפחה' }].map((o) => (
+            <button key={o.label} onClick={() => setMine(o.v)} className={`rounded-full py-1.5 text-sm font-semibold ${mine === o.v ? 'bg-white shadow-sm' : 'text-slate-500'}`}>{o.label}</button>
+          ))}
+        </div>
+      )}
       {parent && (
         <div className="flex gap-1.5 overflow-x-auto pb-1 mb-3 -mx-1 px-1">
           {[{ id: 'all', label: 'כולם' }, ...kids.map((k) => ({ id: k.id, label: k.name })), ...state.members.filter((m) => m.role === 'parent').map((p) => ({ id: p.id, label: p.name })), { id: 'us', label: '💑 שלנו' }].map((c) => (
@@ -100,7 +107,7 @@ export function Schedule({ member, parent }: { member: Member; parent: boolean }
           </div>
         )}
         <div className="grid gap-2">
-          {occs.length === 0 && ours.length === 0 && <Empty>{parent ? 'אין כלום ביום הזה' : 'אין לך חוגים ביום הזה'}</Empty>}
+          {occs.length === 0 && ours.length === 0 && <Empty>{parent ? 'אין כלום ביום הזה' : (mine ? 'אין לך כלום ביום הזה' : 'אין כלום ביום הזה')}</Empty>}
           {merge(occs, ours).map((x) =>
             'activity' in x ? (
               <ActivityCard key={x.activity.id} occ={x} me={parent ? undefined : member.id} onOpen={parent ? () => setOpen(x) : undefined} />
