@@ -241,7 +241,7 @@ function Tasks({ member }: { member: Member }) {
       {swapping && <SwapSheet task={swapping} onClose={() => setSwapping(null)} />}
       {merging && <MergeSheet group={merging} who={who} onClose={() => setMerging(null)}
         onKeepAll={() => { const next = [...similarOk, groupKey(merging)]; setSimilarOk(next); try { localStorage.setItem('tasks-similar-ok', JSON.stringify(next)) } catch { /* ignore */ } setMerging(null) }} />}
-      {editing && <TaskForm task={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} kids={kids} createdBy={member.id} />}
+      {editing && <TaskForm key={editing === 'new' ? 'new' : editing.id} task={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} kids={kids} createdBy={member.id} />}
     </>
   )
 }
@@ -272,11 +272,11 @@ function KidWeek({ memberId, onEdit }: { memberId: string; onEdit: (t: Task) => 
       <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 mb-5 text-amber-950">
         <div className="text-sm">השבוע {kid.name} יכול/ה להרוויח עד</div>
         <div className="text-2xl font-extrabold">🪙 {total} {state.settings.currencyName}</div>
-        <div className="text-xs text-amber-800">ממשימות קבועות. משימות פתוחות ולימודים – בנוסף.</div>
+        <div className="text-xs text-amber-800">ממשימות קבועות. משימה יומית נספרת לפי מספר הימים (למשל 15 × 7 = 105). משימות פתוחות ולימודים – בנוסף.</div>
       </div>
       {sections.map(([title, list]) => list.length > 0 && (
         <Section key={title} title={title} aside={`🪙 ${list.reduce((s, i) => s + i.perWeek, 0)}`}>
-          <div className="grid gap-2">{list.map((i) => row(i.task, `${i.perWeek}`, freq(i.task, i.times)))}</div>
+          <div className="grid gap-2">{list.map((i) => row(i.task, i.times > 1 ? `${i.perWeek / i.times} × ${i.times} = ${i.perWeek}` : `${i.perWeek}`, freq(i.task, i.times)))}</div>
         </Section>
       ))}
       {open.length > 0 && (

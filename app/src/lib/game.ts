@@ -45,17 +45,22 @@ export function periodKey(task: Task, d = new Date()): string {
 }
 
 /**
- * Who owns each rotation chore this week, balanced across children:
- * each chore starts from its own weekly turn, then goes to the first child in
- * its order who has the fewest rotation chores so far this week. A chore
- * already done (or waiting for approval) this period stays with whoever did it.
+ * Who owns each rotation chore this week, balanced by what the chores are worth:
+ * chores are handed out biggest first (a daily chore is worth its points × the days it shows up),
+ * each to the child in its order – starting from this week's turn – who has the fewest
+ * rotation coins so far this week. A chore already done (or waiting for approval) this
+ * period stays with whoever did it.
  */
 export function rotationOwners(state: AppState, d = new Date()): Map<string, string> {
   const owners = new Map<string, string>()
   const load = new Map<string, number>()
   const week = weekIndex(d)
   const ws = weekStart(d)
-  const rotations = state.tasks.filter((t) => t.active && !t.hidden && t.kind === 'rotation' && t.assignees.length)
+  const worth = (t: Task, id: string) => taskPoints(t, id) * (t.recurrence === 'daily' ? (t.days?.length || 7) : 1)
+  const maxWorth = (t: Task) => Math.max(...t.assignees.map((id) => worth(t, id)))
+  const rotations = state.tasks
+    .filter((t) => t.active && !t.hidden && t.kind === 'rotation' && t.assignees.length)
+    .sort((a, b) => maxWorth(b) - maxWorth(a))
   for (const task of rotations) {
     const n = task.assignees.length
     let owner = currentCompletion(state, task, undefined, d)?.memberId
@@ -68,7 +73,7 @@ export function rotationOwners(state: AppState, d = new Date()): Map<string, str
       }
     }
     owners.set(task.id, owner!)
-    load.set(owner!, (load.get(owner!) ?? 0) + 1)
+    load.set(owner!, (load.get(owner!) ?? 0) + worth(task, owner!))
   }
   // A parent's swap for this week moves only that chore (unless someone already did it).
   for (const task of rotations) {
