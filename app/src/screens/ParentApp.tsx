@@ -371,6 +371,7 @@ function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: ()
     recurrence: task?.recurrence ?? ('once' as Task['recurrence']),
     assignees: task?.assignees ?? kids.map((k) => k.id),
     needsApproval: task?.needsApproval ?? true,
+    needsPhoto: task?.needsPhoto ?? false,
     pointsFor: task?.pointsFor ?? ({} as Record<string, number>),
     days: task?.days ?? ([] as number[]),
   })
@@ -390,7 +391,7 @@ function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: ()
 
   const save = () => {
     const days = !homework && f.days.length && f.days.length < 7 ? [...f.days].sort() : undefined
-    const data = { ...f, title: f.title.trim(), pointsFor: pointsFor && Object.keys(pointsFor).length ? pointsFor : undefined, days }
+    const data = { ...f, needsPhoto: f.needsApproval && f.needsPhoto ? true : undefined, title: f.title.trim(), pointsFor: pointsFor && Object.keys(pointsFor).length ? pointsFor : undefined, days }
     if (task) dispatch({ type: 'updateTask', taskId: task.id, patch: data })
     else dispatch({ type: 'addTask', task: { ...data, createdBy } })
     onClose()
@@ -504,6 +505,15 @@ function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: ()
         <input type="checkbox" checked={f.needsApproval} onChange={(e) => set('needsApproval', e.target.checked)} className="w-5 h-5 accent-indigo-600" />
         <span>דורש אישור הורה</span>
       </label>
+      {f.needsApproval && f.kind !== 'homework' && (
+        <label className="flex items-start gap-2 mb-5 -mt-3 bg-indigo-50 rounded-xl p-2.5">
+          <input type="checkbox" checked={f.needsPhoto} onChange={(e) => set('needsPhoto', e.target.checked)} className="w-5 h-5 accent-indigo-600 mt-0.5" />
+          <span>
+            📸 לבקש תמונה כשמסיימים
+            <span className="block text-xs text-slate-500">הילד מצלם (למשל את החדר המסודר) והתמונה מגיעה אליכם לאישורים. נמחקת אחרי שבועיים. כדאי רק למשימות שבאמת צריך לראות.</span>
+          </span>
+        </label>
+      )}
       <div className="flex gap-2">
         <button className={`${btnPrimary} flex-1`} disabled={!f.title.trim() || f.points < 1 || (f.kind !== 'bounty' && f.assignees.length === 0)} onClick={save}>שמירה</button>
         <button className={btnGhost} onClick={onClose}>ביטול</button>

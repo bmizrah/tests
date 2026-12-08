@@ -8,7 +8,7 @@
  *   node dist-server/main.js setup    set the family code and the parents' PINs
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { extname, join, normalize, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
@@ -22,7 +22,8 @@ import {
   clientIp, getSession, isConfigured, login, logout, parentLogin, parentLogout, sessionCookie, tooManyAttempts, writeConfig,
   type Session,
 } from './auth'
-import { kvGet, kvSet } from './db'
+import { DATA_DIR, kvGet, kvSet } from './db'
+import { PHOTO_ID } from '../src/lib/photoId'
 import { catalogStatus, dealsFor, scheduleCatalogSync, searchProducts, syncCatalog, toDeal } from './shufersal'
 
 const PORT = Number(process.env.PORT ?? 8787)
@@ -183,6 +184,46 @@ async function readJson(req: IncomingMessage, max = 100_000): Promise<Record<str
   return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}
 }
 
+async function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
+  let size = 0
+  const chunks: Buffer[] = []
+  for await (const c of req) {
+    size += (c as Buffer).length
+    if (size > max) throw new Error('too large')
+    chunks.push(c as Buffer)
+  }
+  return Buffer.concat(chunks)
+}
+
+// ---------- proof photos (📸 chores) ----------
+// Kept in data/photos, never in the shared state; only the family (signed in) can see them; gone after 14 days.
+const PHOTOS = join(DATA_DIR, 'photos')
+mkdirSync(PHOTOS, { recursive: true })
+const PHOTO_DAYS = 14
+
+function cleanPhotos() {
+  const old = Date.now() - PHOTO_DAYS * 864e5
+  for (const f of readdirSync(PHOTOS)) {
+    try { if (statSync(join(PHOTOS, f)).mtimeMs < old) unlinkSync(join(PHOTOS, f)) } catch { /* already gone */ }
+  }
+}
+
+async function savePhoto(req: IncomingMessage, res: ServerResponse) {
+  const body = await readBody(req, 3_000_000)
+  // JPEG only (the app shrinks every photo to a JPEG before sending it).
+  if (body.length < 100 || body[0] !== 0xff || body[1] !== 0xd8) return send(res, 400, { error: 'תמונה לא תקינה' })
+  const id = randomBytes(12).toString('hex')
+  writeFileSync(join(PHOTOS, `${id}.jpg`), body)
+  return send(res, 200, { id })
+}
+
+function servePhoto(res: ServerResponse, id: string) {
+  const file = join(PHOTOS, `${id}.jpg`)
+  if (!PHOTO_ID.test(id) || !existsSync(file)) return send(res, 404, { error: 'התמונה כבר נמחקה' })
+  res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=86400' })
+  createReadStream(file).pipe(res)
+}
+
 const isHttps = (req: IncomingMessage) => req.headers['x-forwarded-proto'] === 'https'
 
 const MIME: Record<string, string> = {
@@ -224,6 +265,9 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
 
   const session = getSession(req)
   if (!session) return send(res, 401, { error: 'unauthorized' })
+
+  if (path === '/api/photo' && method === 'POST') return savePhoto(req, res)
+  if (path.startsWith('/api/photo/') && method === 'GET') return servePhoto(res, path.slice('/api/photo/'.length))
 
   switch (`${method} ${path}`) {
     case 'GET /api/me':
@@ -347,6 +391,8 @@ function start() {
     console.log(`\n🏡 הבית שלנו פועל: http://localhost:${PORT}\n`)
     scheduleCatalogSync()
     void syncMarket()
+    cleanPhotos()
+    setInterval(cleanPhotos, 6 * 3600_000).unref()
     autoAllowance()
     setInterval(autoAllowance, 3600_000).unref()
     setInterval(() => void syncMarket(), 3 * 3600_000).unref()

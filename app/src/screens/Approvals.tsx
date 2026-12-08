@@ -3,6 +3,7 @@ import { Avatar, Empty, Section, Sheet, btnGhost, btnPrimary, inputCls } from '.
 import { children, overdueHomework, tasksFor } from '../lib/game'
 import { useStore } from '../store'
 import type { Completion } from '../types'
+import { photoUrl } from '../browser/photo'
 
 /** "לפני 5 דקות", "לפני שעתיים", "אתמול"… */
 export function timeAgo(ms: number, now = Date.now()) {
@@ -31,6 +32,7 @@ export function Approvals() {
   const cur = state.settings.currencyName
   const [rejecting, setRejecting] = useState<Completion | null>(null)
   const [praising, setPraising] = useState<Completion | null>(null)
+  const [viewing, setViewing] = useState<Completion | null>(null)
 
   const approve = (c: Completion, bonus?: number, note?: string) => dispatch({ type: 'review', completionId: c.id, approve: true, bonus, note })
   const approveAll = () => { if (confirm(`לאשר את כל ${pending.length} המשימות?`)) pending.forEach((c) => approve(c)) }
@@ -50,9 +52,13 @@ export function Approvals() {
             const partner = c.partnerId ? byId(c.partnerId) : undefined
             return (
               <div key={c.id} className="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-2">
-                <Avatar member={m} />
+                {c.photo ? (
+                  <button onClick={() => setViewing(c)} className="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-slate-100 ring-2 ring-indigo-200" aria-label="לראות את התמונה">
+                    <img src={photoUrl(c.photo)} alt="" className="w-full h-full object-cover" />
+                  </button>
+                ) : <Avatar member={m} />}
                 <div className="flex-1 min-w-0">
-                  <div className="font-semibold leading-snug">{c.title}</div>
+                  <div className="font-semibold leading-snug">{c.photo && '📸 '}{c.title}</div>
                   <div className="text-sm text-slate-500">
                     {m.name}{partner && ` ← עזר ל${partner.name}`} · +{c.points} {cur} · {timeAgo(c.createdAt)}
                   </div>
@@ -104,6 +110,18 @@ export function Approvals() {
 
       <TodaySummary />
 
+      {viewing?.photo && (
+        <div className="fixed inset-0 z-40 bg-black/90 flex flex-col items-center justify-center p-4" onClick={() => setViewing(null)}>
+          <img src={photoUrl(viewing.photo)} alt={viewing.title} className="max-w-full max-h-[75vh] rounded-2xl" />
+          <div className="text-white mt-3 font-semibold">{byId(viewing.memberId).name} · {viewing.title}</div>
+          <div className="flex gap-2 mt-4" onClick={(e) => e.stopPropagation()}>
+            <button onClick={() => { setRejecting(viewing); setViewing(null) }} className="rounded-full bg-white/15 text-white px-4 py-2.5">✕ להחזיר</button>
+            <button onClick={() => { setPraising(viewing); setViewing(null) }} className="rounded-full bg-amber-400 px-4 py-2.5">⭐ בונוס</button>
+            <button onClick={() => { approve(viewing); setViewing(null) }} className="rounded-full bg-emerald-500 text-white px-5 py-2.5 font-semibold">✓ לאשר</button>
+          </div>
+          <div className="text-white/50 text-xs mt-3">התמונה נמחקת אוטומטית אחרי שבועיים</div>
+        </div>
+      )}
       {rejecting && <RejectSheet c={rejecting} name={byId(rejecting.memberId).name} onClose={() => setRejecting(null)}
         onSend={(note) => { dispatch({ type: 'review', completionId: rejecting.id, approve: false, note }); setRejecting(null) }} />}
       {praising && <PraiseSheet c={praising} name={byId(praising.memberId).name} cur={cur} onClose={() => setPraising(null)}

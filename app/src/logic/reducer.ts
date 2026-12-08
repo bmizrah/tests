@@ -5,6 +5,7 @@
  */
 import { addDays, coinsOf, dayKey, homeworkPoints, periodKey, taskPoints } from '../lib/game'
 import { indexAt } from '../lib/market'
+import { PHOTO_ID } from '../lib/photoId'
 import {
   addMonths, allowancePaid, convertedInMonth, depositValue, giftFor, round2, savingsInvested, unitsHeld, walletBalance,
 } from '../lib/wallet'
@@ -19,7 +20,7 @@ const uid = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.ra
 export type NewShoppingItem = Pick<ShoppingItem, 'name' | 'code' | 'price' | 'unit'> & { qty?: number }
 
 export type Action =
-  | { type: 'complete'; taskId: string; memberId: string }
+  | { type: 'complete'; taskId: string; memberId: string; photo?: string }
   | { type: 'undo'; completionId: string }
   | { type: 'mentor'; teenId: string; kidId: string; note: string }
   | { type: 'review'; completionId: string; approve: boolean; note?: string; bonus?: number }
@@ -118,6 +119,8 @@ export function reducer(state: AppState, a: Action): AppState {
           (task.kind === 'bounty' || c.memberId === a.memberId),
       )
       if (taken) return state
+      const photo = typeof a.photo === 'string' && PHOTO_ID.test(a.photo) ? a.photo : undefined
+      if (task.needsPhoto && task.needsApproval && !photo) return state
       const c: Completion = {
         id: uid(),
         taskId: task.id,
@@ -127,6 +130,7 @@ export function reducer(state: AppState, a: Action): AppState {
         points: task.kind === 'homework' ? homeworkPoints(task) : taskPoints(task, a.memberId),
         status: task.needsApproval ? 'pending' : 'approved',
         createdAt: Date.now(),
+        ...(photo ? { photo } : {}),
       }
       return { ...state, completions: [...state.completions, c] }
     }

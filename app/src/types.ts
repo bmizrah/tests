@@ -30,6 +30,8 @@ export interface Task {
   /** For rotation: the rotation order. For bounty: empty = all children. */
   assignees: string[]
   needsApproval: boolean
+  /** With approval: the child sends a photo (📸 the tidy room) when marking it done. */
+  needsPhoto?: boolean
   /** Optional per-child points (age-adjusted); falls back to `points`. */
   pointsFor?: Record<string, number>
   /** YYYY-MM-DD, homework only */
@@ -60,6 +62,8 @@ export interface Completion {
   points: number
   status: CompletionStatus
   createdAt: number
+  /** Proof photo id (stored on the server, deleted after two weeks). */
+  photo?: string
   /** Parent's words to the child when reviewing (why it came back / well done). */
   note?: string
   /** Extra coins the parent added on approval (already included in `points`). */

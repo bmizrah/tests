@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { TaskCard, type Skin } from '../components/TaskCard'
 import { Avatar, Bar, BottomNav, Empty, Field, Section, Sheet, Toast, btnGhost, btnPrimary, inputCls, pal } from '../components/ui'
 import { children, coinsOf, dayKey, homeworkPoints, taskPoints, levelInfo, levelTitle, pendingOf, rewardsFor, streakOf, tasksFor, weekCompare, xpOf, type TodayItem } from '../lib/game'
@@ -7,6 +7,7 @@ import type { Member } from '../types'
 import { Family } from './Family'
 import { Shopping } from './Shopping'
 import { KidMoney } from './Wallet'
+import { uploadPhoto } from '../browser/photo'
 
 type TabId = 'home' | 'study' | 'shop' | 'groceries' | 'family'
 
@@ -30,7 +31,33 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
   const pending = pendingOf(state, member.id)
   const lists = tasksFor(state, member)
 
+  // 📸 chores: "done" opens the camera; the task is sent for approval with the photo.
+  const camera = useRef<HTMLInputElement>(null)
+  const [photoFor, setPhotoFor] = useState<TodayItem | null>(null)
+  const [sending, setSending] = useState(false)
+  const onPhoto = async (file: File | undefined) => {
+    const item = photoFor
+    if (camera.current) camera.current.value = ''
+    if (!file || !item) return
+    setSending(true)
+    try {
+      const photo = await uploadPhoto(file)
+      dispatch({ type: 'complete', taskId: item.task.id, memberId: member.id, photo })
+      flash('📸 נשלח לאישור ⏳')
+    } catch (e) {
+      flash(e instanceof Error ? e.message : 'לא הצלחנו לשלוח את התמונה')
+    } finally {
+      setSending(false)
+      setPhotoFor(null)
+    }
+  }
+
   const doTask = (item: TodayItem) => {
+    if (item.task.needsPhoto && item.task.needsApproval) {
+      setPhotoFor(item)
+      camera.current?.click()
+      return
+    }
     const pts = item.task.kind === 'homework' ? homeworkPoints(item.task) : taskPoints(item.task, member.id)
     dispatch({ type: 'complete', taskId: item.task.id, memberId: member.id })
     if (item.task.needsApproval) flash('נשלח לאישור ⏳')
@@ -48,7 +75,8 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
 
   return (
     <div className={`min-h-screen pb-24 ${teen ? 'bg-slate-100' : 'bg-amber-50/40'}`}>
-      <Toast text={toast} />
+      <Toast text={sending ? '📸 שולח את התמונה…' : toast} />
+      <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onPhoto(e.target.files?.[0])} />
       {/* Header */}
       <header className={`text-white px-4 pt-6 pb-5 ${teen ? 'bg-slate-900' : `bg-gradient-to-br ${pal(member).grad} rounded-b-[2rem] shadow-md`}`}>
         <div className="max-w-xl mx-auto">

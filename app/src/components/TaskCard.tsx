@@ -36,7 +36,7 @@ export function TaskCard({ item, skin, onDo, onUndo, currency, memberId }: {
         <div className={`font-semibold ${kid ? 'text-lg' : ''} ${approved ? 'line-through' : ''}`}>{task.title}</div>
         <div className="text-sm text-slate-500 flex flex-wrap gap-x-2">
           <span>+{pts} {currency}</span>
-          {task.needsApproval && !done && <span>· צריך אישור הורה</span>}
+          {task.needsApproval && !done && <span>{task.needsPhoto ? '· 📸 מצלמים כשמסיימים' : '· צריך אישור הורה'}</span>}
           {pending && <span className="text-amber-600">· ממתין לאישור ⏳</span>}
           {task.dueDate && !approved && <span className={dueLabel(task.dueDate).cls}>· {dueLabel(task.dueDate).text}</span>}
         </div>
