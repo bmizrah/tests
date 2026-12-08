@@ -302,11 +302,14 @@ function ActivityForm({ initial, onClose }: { initial: Partial<Activity>; onClos
     dispatch({ type: 'saveActivity', activity: { ...f, time: allDay ? '' : f.time, noRide: onlyParents ? true : f.noRide, date: weekly ? undefined : f.date, dateEnd: weekly ? undefined : f.dateEnd, days: weekly ? f.days ?? [] : [] } })
     onClose()
   }
+  // Quick buttons, like on the day itself: tap again to clear.
   const ride = (leg: 'rideTo' | 'rideBack') => (
-    <select className={inputCls} value={f[leg] ?? ''} onChange={(e) => set(leg, e.target.value || undefined)}>
-      <option value="">עוד לא יודעים</option>
-      {rideOptions(state).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-    </select>
+    <div className="flex flex-wrap gap-1.5">
+      {rideOptions(state).map((o) => (
+        <button key={o.id} type="button" onClick={() => set(leg, f[leg] === o.id ? undefined : o.id)}
+          className={`rounded-full px-3 py-1.5 text-sm border ${f[leg] === o.id ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-200'}`}>{o.label}</button>
+      ))}
+    </div>
   )
   return (
     <Sheet open onClose={onClose} title={initial.id ? 'עריכה' : 'חוג / שיעור / אירוע'}>
@@ -354,9 +357,9 @@ function ActivityForm({ initial, onClose }: { initial: Partial<Activity>; onClos
           לא צריך הסעה (בבית הספר, בזום…)
         </label>
         {!f.noRide && (
-          <div className="grid grid-cols-2 gap-2">
-            <label className="grid gap-1"><span className="text-xs text-slate-500">הלוך – מי מסיע בדרך כלל</span>{ride('rideTo')}</label>
-            <label className="grid gap-1"><span className="text-xs text-slate-500">חזור</span>{ride('rideBack')}</label>
+          <div className="grid gap-3">
+            <div><div className="text-xs text-slate-500 mb-1">הלוך – מי מסיע בדרך כלל (בלי בחירה = עוד לא יודעים)</div>{ride('rideTo')}</div>
+            <div><div className="text-xs text-slate-500 mb-1">חזור</div>{ride('rideBack')}</div>
           </div>
         )}
         {!f.noRide && <Drivers />}

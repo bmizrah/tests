@@ -19,7 +19,7 @@ export function rideOptions(state: AppState): { id: string; label: string }[] {
   return [
     ...state.members.filter((m) => m.role === 'parent').map((p) => ({ id: p.id, label: p.name })),
     ...(state.drivers ?? []).map((d) => ({ id: driverRide(d.id), label: `${d.icon} ${d.name}` })),
-    { id: RIDE_CARPOOL, label: '👥 הסעה משותפת' },
+    { id: RIDE_CARPOOL, label: '🤝 עם חברה' },
     { id: RIDE_TAXI, label: '🚕 מונית (Gett)' },
     { id: RIDE_SELF, label: '🚶 לבד / ברגל' },
   ]
@@ -74,10 +74,10 @@ export function dayActivities(state: AppState, date: string, memberId?: string):
     .sort((x, y) => x.activity.time.localeCompare(y.activity.time))
 }
 
-/** "בן", "הסעה משותפת", "לבד"… – or null when nobody was set yet. */
+/** "בן", "עם חברה", "לבד"… – or null when nobody was set yet. */
 export function rideLabel(state: AppState, ride: string): string | null {
   if (!ride) return null
-  if (ride === RIDE_CARPOOL) return 'הסעה משותפת'
+  if (ride === RIDE_CARPOOL) return '🤝 עם חברה'
   if (ride === RIDE_SELF) return 'לבד / ברגל'
   if (ride === RIDE_TAXI) return '🚕 מונית (Gett)'
   if (ride.startsWith('d:')) {
