@@ -27,6 +27,7 @@ export function Approvals() {
   const byId = (id: string) => state.members.find((m) => m.id === id)!
   const pending = state.completions.filter((c) => c.status === 'pending').sort((a, b) => a.createdAt - b.createdAt)
   const requests = state.purchases.filter((p) => p.status === 'requested')
+  const moneyReqs = (state.moneyRequests ?? []).filter((r) => r.status === 'requested')
   const cur = state.settings.currencyName
   const [rejecting, setRejecting] = useState<Completion | null>(null)
   const [praising, setPraising] = useState<Completion | null>(null)
@@ -66,6 +67,24 @@ export function Approvals() {
         {pending.length > 0 && <p className="text-xs text-slate-400 mt-2 px-1">✕ מחזיר לילד עם הסבר · ⭐ מאשר עם בונוס ומילה טובה · ✓ מאשר</p>}
       </Section>
 
+      {moneyReqs.length > 0 && (
+        <Section title="💸 בקשות כסף" aside={moneyReqs.length}>
+          <div className="grid gap-2">
+            {moneyReqs.map((r) => (
+              <div key={r.id} className="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3">
+                <Avatar member={byId(r.memberId)} />
+                <div className="flex-1 min-w-0">
+                  <div className="font-semibold">₪{r.amount} – {r.reason}</div>
+                  <div className="text-sm text-slate-500">{byId(r.memberId).name} · {timeAgo(r.at)}</div>
+                </div>
+                <button onClick={() => dispatch({ type: 'resolveMoneyRequest', id: r.id, pay: false, by: '' })} className="text-sm text-slate-500 px-2">לא עכשיו</button>
+                <button onClick={() => dispatch({ type: 'resolveMoneyRequest', id: r.id, pay: true, by: '' })} className="rounded-full bg-emerald-500 text-white px-3 py-2 text-sm font-semibold">נתתי 👛</button>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-slate-400 mt-2 px-1">"נתתי" = נתתם את הכסף בפועל (מזומן / ביט), והוא יוצא מהארנק של הילד.</p>
+        </Section>
+      )}
       <Section title="פרסים לחלוקה" aside={requests.length || undefined}>
         <div className="grid gap-2">
           {requests.length === 0 && <Empty>אין בקשות פתוחות</Empty>}

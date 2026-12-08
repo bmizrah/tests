@@ -111,6 +111,8 @@ export interface WalletSettings {
   depositCap: number
   /** Max ₪ dad adds ("🎁 a gift from dad") per child to deposits that are still waiting for their gift date. */
   giftCap: number
+  /** Credit the base pocket money by itself on the 1st of every month. */
+  autoAllowance?: boolean
   members: Record<string, AllowanceSettings>
 }
 
@@ -120,7 +122,7 @@ export interface Settings {
   wallet: WalletSettings
 }
 
-export type LedgerKind = 'allowance' | 'convert' | 'deposit' | 'withdraw' | 'matured' | 'payout'
+export type LedgerKind = 'allowance' | 'convert' | 'deposit' | 'withdraw' | 'matured' | 'payout' | 'adjust'
 
 /** A line in a child's wallet (₪). The balance is the sum of `amount`. */
 export interface LedgerEntry {
@@ -161,6 +163,31 @@ export interface Deposit {
   withdrawals: { amount: number; at: number; units: number }[]
   status: 'open' | 'closed'
   closedAt?: number
+}
+
+/** A child asks for money from their wallet (cash / Bit). The parent pays it (it leaves the wallet) or declines. */
+export interface MoneyRequest {
+  id: string
+  memberId: string
+  amount: number
+  reason: string
+  status: 'requested' | 'paid' | 'declined'
+  at: number
+  resolvedAt?: number
+  by?: string
+}
+
+/**
+ * Money a parent gave outside the wallet (a mall trip, a class trip…). Doesn't touch the wallet –
+ * it's there so the child sees how much money really comes to them each month.
+ */
+export interface ExtraMoney {
+  id: string
+  memberId: string
+  amount: number
+  note: string
+  by: string
+  at: number
 }
 
 /** A reminder a parent sent to a child ("🔔 you still haven't…"). Shown until the child taps "got it". */
@@ -275,6 +302,8 @@ export interface AppState {
   /** Per child. */
   savingsGoals?: Record<string, SavingsGoal>
   nudges?: Nudge[]
+  moneyRequests?: MoneyRequest[]
+  extras?: ExtraMoney[]
   /** Kept up to date by the server (FRED). */
   market?: MarketData
   /** Set while the family is in test mode – the server keeps a snapshot to return to. */

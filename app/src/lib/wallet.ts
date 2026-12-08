@@ -124,3 +124,26 @@ export function convertedInMonth(s: AppState, memberId: string, month = monthKey
 
 export const allowancePaid = (s: AppState, memberId: string, month = monthKey()) =>
   s.ledger.some((e) => e.memberId === memberId && e.kind === 'allowance' && e.month === month)
+
+/**
+ * Everything that came to a child from the parents in a month – the "how much do I actually cost" picture:
+ * pocket money, coins turned into money, parents' additions/deductions, dad's investment gifts,
+ * and money given outside the wallet (a mall trip…).
+ */
+export function monthSummary(s: AppState, memberId: string, month = monthKey()) {
+  const inMonth = (at: number) => monthKey(new Date(at)) === month
+  const sum = (kind: string) => round2(s.ledger.reduce((t, e) => (e.memberId === memberId && e.kind === kind && inMonth(e.at) ? t + e.amount : t), 0))
+  const allowance = sum('allowance')
+  const converted = sum('convert')
+  const adjusted = sum('adjust')
+  const gifts = round2(s.deposits.reduce((t, d) => (d.memberId === memberId && inMonth(d.end) && d.end <= Date.now() ? t + giftAmount(d) : t), 0))
+  const extrasList = (s.extras ?? []).filter((x) => x.memberId === memberId && inMonth(x.at))
+  const extras = round2(extrasList.reduce((t, x) => t + x.amount, 0))
+  const paidOut = round2(-sum('payout'))
+  return { allowance, converted, adjusted, gifts, extras, extrasList, paidOut, total: round2(allowance + converted + adjusted + gifts + extras) }
+}
+
+export const previousMonth = (month = monthKey()) => {
+  const [y, m] = month.split('-').map(Number)
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`
+}

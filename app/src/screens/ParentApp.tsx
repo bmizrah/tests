@@ -26,7 +26,7 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
   const [tab, setTab] = useState<TabId>('approve')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const pendingCount =
-    state.completions.filter((c) => c.status === 'pending').length + state.purchases.filter((p) => p.status === 'requested').length
+    state.completions.filter((c) => c.status === 'pending').length + state.purchases.filter((p) => p.status === 'requested').length + (state.moneyRequests ?? []).filter((r) => r.status === 'requested').length
 
   return (
     <div className="min-h-screen pb-24 bg-slate-50">

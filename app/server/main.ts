@@ -86,6 +86,15 @@ async function syncMarket() {
   }
 }
 
+/** Pocket money by itself on the 1st of the month, when the parents switched it on in Settings. */
+function autoAllowance() {
+  if (!state.settings.wallet.autoAllowance || state.sandbox) return
+  const d = new Date()
+  const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  const next = reducer(state, { type: 'payAllowance', month, by: 'auto' })
+  if (next !== state) { commit(next); console.log(`[wallet] דמי כיס זוכו אוטומטית ל-${month}`) }
+}
+
 /** How often the family bought each product – bought-before items rank first in search. */
 function purchaseCounts() {
   const m = new Map<string, number>()
@@ -296,7 +305,7 @@ function handleAction(res: ServerResponse, session: Session, action: Action) {
   if (requiresParent(action) && !session.parentId) return send(res, 403, { error: 'צריך אישור הורה (PIN)' })
   // Parent actions are recorded under the parent who is actually signed in.
   if (action.type === 'shopCheckout') action.memberId = session.parentId!
-  if (action.type === 'payAllowance' || action.type === 'payout' || action.type === 'nudge') action.by = session.parentId!
+  if (['payAllowance', 'payout', 'nudge', 'adjust', 'resolveMoneyRequest', 'giveExtra'].includes(action.type)) (action as { by: string }).by = session.parentId!
   try {
     const next = reducer(state, action)
     if (next !== state) commit(next)
@@ -338,6 +347,8 @@ function start() {
     console.log(`\n🏡 הבית שלנו פועל: http://localhost:${PORT}\n`)
     scheduleCatalogSync()
     void syncMarket()
+    autoAllowance()
+    setInterval(autoAllowance, 3600_000).unref()
     setInterval(() => void syncMarket(), 3 * 3600_000).unref()
   })
 }

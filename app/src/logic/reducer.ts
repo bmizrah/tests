@@ -49,6 +49,11 @@ export type Action =
   | { type: 'deposit'; memberId: string; amount: number }
   | { type: 'depositWithdraw'; depositId: string; amount: number }
   | { type: 'setSavingsGoal'; memberId: string; name: string; amount: number }
+  | { type: 'adjust'; memberId: string; amount: number; note: string; by: string }
+  | { type: 'requestMoney'; memberId: string; amount: number; reason: string }
+  | { type: 'resolveMoneyRequest'; id: string; pay: boolean; by: string }
+  | { type: 'giveExtra'; memberId: string; amount: number; note: string; by: string }
+  | { type: 'removeExtra'; id: string }
   // reminders
   | { type: 'nudge'; memberId: string; text: string; by: string }
   | { type: 'nudgeSeen'; id: string }
@@ -60,7 +65,7 @@ export type Action =
 export const PARENT_ONLY: ReadonlySet<Action['type']> = new Set([
   'review', 'archiveTask', 'grant', 'cancelPurchase', 'setGoal', 'reset', 'shopToggleCart', 'shopCheckout',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings', 'payAllowance', 'payout',
-  'resetActivity', 'timeTravel', 'nudge',
+  'resetActivity', 'timeTravel', 'nudge', 'adjust', 'resolveMoneyRequest', 'giveExtra', 'removeExtra',
 ])
 
 /** Every action type – the server rejects anything else. */
@@ -68,7 +73,7 @@ export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>
   'complete', 'undo', 'mentor', 'review', 'addTask', 'archiveTask', 'addTest', 'buy', 'grant', 'cancelPurchase',
   'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
-  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen',
+  'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra',
   'resetActivity', 'timeTravel',
 ])
 
@@ -286,6 +291,42 @@ export function reducer(state: AppState, a: Action): AppState {
       if (!amount || amount > walletBalance(state, a.memberId)) return state
       return { ...state, ledger: [...state.ledger, entry({ memberId: a.memberId, kind: 'payout', amount: -amount, note: a.note, by: a.by })] }
     }
+    case 'adjust': {
+      // Parent adds money (birthday gift) or takes some off (something broken) – with a note the child sees.
+      const amount = typeof a.amount === 'number' && Number.isFinite(a.amount) ? round2(a.amount) : 0
+      const note = String(a.note ?? '').trim().slice(0, 80)
+      if (!amount || !note || !state.members.some((m) => m.id === a.memberId)) return state
+      if (amount < 0 && -amount > walletBalance(state, a.memberId)) return state
+      return { ...state, ledger: [...state.ledger, entry({ memberId: a.memberId, kind: 'adjust', amount, note, by: a.by })] }
+    }
+    case 'requestMoney': {
+      const amount = money(a.amount)
+      const reason = String(a.reason ?? '').trim().slice(0, 80)
+      const open = (state.moneyRequests ?? []).filter((r) => r.memberId === a.memberId && r.status === 'requested').reduce((s, r) => s + r.amount, 0)
+      if (!amount || amount + open > walletBalance(state, a.memberId)) return state
+      const r = { id: uid(), memberId: a.memberId, amount, reason, status: 'requested' as const, at: Date.now() }
+      return { ...state, moneyRequests: [...(state.moneyRequests ?? []), r].slice(-200) }
+    }
+    case 'resolveMoneyRequest': {
+      const r = (state.moneyRequests ?? []).find((x) => x.id === a.id && x.status === 'requested')
+      if (!r) return state
+      const pay = a.pay && r.amount <= walletBalance(state, r.memberId)
+      const done = { ...r, status: pay ? 'paid' as const : 'declined' as const, resolvedAt: Date.now(), by: a.by }
+      return {
+        ...state,
+        moneyRequests: (state.moneyRequests ?? []).map((x) => (x.id === r.id ? done : x)),
+        ledger: pay ? [...state.ledger, entry({ memberId: r.memberId, kind: 'payout', amount: -r.amount, note: r.reason || 'בקשה', by: a.by })] : state.ledger,
+      }
+    }
+    case 'giveExtra': {
+      const amount = money(a.amount)
+      const note = String(a.note ?? '').trim().slice(0, 80)
+      if (!amount || !note || !state.members.some((m) => m.id === a.memberId)) return state
+      const x = { id: uid(), memberId: a.memberId, amount, note, by: a.by, at: Date.now() }
+      return { ...state, extras: [...(state.extras ?? []), x] }
+    }
+    case 'removeExtra':
+      return { ...state, extras: (state.extras ?? []).filter((x) => x.id !== a.id) }
     case 'convertCoins': {
       const w = state.settings.wallet
       const coins = Math.floor(a.coins)
