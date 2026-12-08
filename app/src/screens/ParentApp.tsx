@@ -11,6 +11,7 @@ import { ParentWallets } from './Wallet'
 import { Approvals } from './Approvals'
 import { IconPicker } from '../components/IconPicker'
 import { Schedule } from './Schedule'
+import { LIBRARY, LIBRARY_CATS, sameTitle, type LibraryItem } from '../taskLibrary'
 import { RewardsManager } from './Rewards'
 
 type TabId = 'approve' | 'tasks' | 'week' | 'wallets' | 'groceries' | 'family'
@@ -75,9 +76,26 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
   )
 }
 
+type NewTaskTemplate = Partial<Omit<Task, 'id' | 'active' | 'createdAt'>>
+
+/** A library item → a prefilled new task: the right kids by age, age-adjusted points. */
+function fromLibrary(item: LibraryItem, kids: Member[]): NewTaskTemplate {
+  const fits = kids.filter((k) => item.for === 'all' || k.role === item.for)
+  const [teenPts, kidPts] = item.points
+  const base = item.for === 'kid' ? kidPts : teenPts
+  const pointsFor = teenPts !== kidPts && base !== kidPts ? Object.fromEntries(fits.filter((k) => k.role === 'kid').map((k) => [k.id, kidPts])) : {}
+  return {
+    title: item.title, icon: item.icon, kind: item.kind, recurrence: item.recurrence, points: base,
+    pointsFor: Object.keys(pointsFor).length ? pointsFor : undefined,
+    assignees: item.kind === 'bounty' && item.for === 'all' ? [] : fits.map((k) => k.id),
+    needsApproval: !!item.needsApproval, days: item.days,
+  }
+}
+
 function Tasks({ member }: { member: Member }) {
   const { state, dispatch } = useStore()
   const [editing, setEditing] = useState<Task | 'new' | null>(null)
+  const [template, setTemplate] = useState<NewTaskTemplate | undefined>()
   const kids = children(state)
   const name = (id: string) => state.members.find((m) => m.id === id)?.name ?? ''
   const groups = (['routine', 'rotation', 'oneoff', 'bounty', 'homework'] as TaskKind[])
@@ -160,7 +178,7 @@ function Tasks({ member }: { member: Member }) {
   return (
     <>
       <div className="grid grid-cols-2 gap-2 mb-5">
-        <button onClick={() => setEditing('new')} className={btnPrimary}>+ משימה חדשה</button>
+        <button onClick={() => { setTemplate(undefined); setEditing('new') }} className={btnPrimary}>+ משימה חדשה</button>
         <button onClick={addPack} className={btnGhost}>✨ משימות לפי גיל</button>
       </div>
       <div className="flex gap-2 overflow-x-auto mb-4 pb-1">
@@ -170,6 +188,7 @@ function Tasks({ member }: { member: Member }) {
             {k.name} · 🪙 {potentials.get(k.id)?.total ?? 0}
           </button>
         ))}
+        <button onClick={() => setView('library')} className={`shrink-0 rounded-full border px-3 py-1.5 text-sm ${view === 'library' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white border-slate-200'}`}>📚 מאגר רעיונות</button>
       </div>
       {view === 'all' && openSimilar.map((g) => (
         <div key={groupKey(g)} className="bg-amber-50 border border-amber-200 rounded-2xl p-3 mb-4 flex items-center gap-3">
@@ -184,7 +203,13 @@ function Tasks({ member }: { member: Member }) {
             onClick={() => duplicates.forEach((t) => dispatch({ type: 'archiveTask', taskId: t.id }))}>🧹 להסיר כפולות</button>
         </div>
       )}
-      {view !== 'all' && <KidWeek memberId={view} onEdit={setEditing} />}
+      {view === 'library' && <Library onPick={(item) => {
+        // Already in use → edit that task (e.g. add another child) instead of creating a duplicate.
+        const existing = state.tasks.find((t) => t.active && sameTitle(t.title, item.title))
+        if (existing) setEditing(existing)
+        else { setTemplate(fromLibrary(item, kids)); setEditing('new') }
+      }} />}
+      {view !== 'all' && view !== 'library' && <KidWeek memberId={view} onEdit={setEditing} />}
       {view === 'all' && overdue.length > 0 && (
         <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 mb-4">
           <div className="text-sm text-rose-900 mb-2">⏰ {overdue.length === 1 ? 'משימת לימודים אחת שעבר לה התאריך ולא סומנה כגמורה.' : `${overdue.length} משימות לימודים שעבר להן התאריך ולא סומנו כגמורות.`}</div>
@@ -256,12 +281,64 @@ function Tasks({ member }: { member: Member }) {
       {swapping && <SwapSheet task={swapping} onClose={() => setSwapping(null)} />}
       {merging && <MergeSheet group={merging} who={who} onClose={() => setMerging(null)}
         onKeepAll={() => { const next = [...similarOk, groupKey(merging)]; setSimilarOk(next); try { localStorage.setItem('tasks-similar-ok', JSON.stringify(next)) } catch { /* ignore */ } setMerging(null) }} />}
-      {editing && <TaskForm key={editing === 'new' ? 'new' : editing.id} task={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} kids={kids} createdBy={member.id} />}
+      {editing && <TaskForm key={editing === 'new' ? `new-${template?.title ?? ''}` : editing.id} task={editing === 'new' ? undefined : editing} template={editing === 'new' ? template : undefined} onClose={() => setEditing(null)} kids={kids} createdBy={member.id} />}
     </>
   )
 }
 
 /** One child's week: what they have to do and what it's worth. */
+const FOR_LABEL = { kid: 'לקטנים', teen: 'לגדולים', all: 'לכולם' } as const
+
+/** 📚 Ready-made ideas. Items already in use are marked, so nothing gets added twice. */
+function Library({ onPick }: { onPick: (item: LibraryItem) => void }) {
+  const { state } = useStore()
+  const [cat, setCat] = useState<string>('הכול')
+  const [age, setAge] = useState<'all' | 'kid' | 'teen'>('all')
+  const used = (item: LibraryItem) => state.tasks.some((t) => t.active && sameTitle(t.title, item.title))
+  const list = LIBRARY.filter((i) => (cat === 'הכול' || i.cat === cat) && (age === 'all' || i.for === 'all' || i.for === age))
+  const cats = LIBRARY_CATS.filter((c) => list.some((i) => i.cat === c))
+  const dayNames = (days?: number[]) => (days?.length && days.length < 7 ? [...days].sort().map((x) => HE_DAY_LETTERS[x]).join(' ') : '')
+  const typeLabel = (i: LibraryItem) =>
+    `${i.kind === 'routine' ? 'שגרה' : i.kind === 'rotation' ? 'תורנות' : 'פתוחה'} · ${
+      i.recurrence === 'daily' ? dayNames(i.days) || 'כל יום' : i.recurrence === 'weekly' ? 'שבועי' : 'מתי שצריך'}`
+  const pts = (i: LibraryItem) => (i.for === 'teen' ? `+${i.points[0]}` : i.for === 'kid' ? `+${i.points[1]}` : i.points[0] === i.points[1] ? `+${i.points[0]}` : `+${i.points[0]}–${i.points[1]}`)
+  return (
+    <>
+      <p className="text-xs text-slate-500 mb-3 px-1">{LIBRARY.length} רעיונות מוכנים. בוחרים אחד, מחליטים למי, ושומרים. מה שכבר בשימוש מסומן ✓ (לחיצה עליו פותחת אותו לעריכה).</p>
+      <div className="flex gap-1.5 overflow-x-auto pb-2 mb-2">
+        {['הכול', ...LIBRARY_CATS].map((c) => (
+          <button key={c} onClick={() => setCat(c)} className={`shrink-0 rounded-full px-3 py-1 text-sm border ${cat === c ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 bg-white'}`}>{c}</button>
+        ))}
+      </div>
+      <div className="grid grid-cols-3 gap-1 mb-4 text-sm">
+        {([['all', 'כל הגילים'], ['kid', 'לקטנים'], ['teen', 'לגדולים']] as const).map(([id, l]) => (
+          <button key={id} onClick={() => setAge(id)} className={`rounded-xl py-1.5 border ${age === id ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 bg-white'}`}>{l}</button>
+        ))}
+      </div>
+      {cats.map((c) => (
+        <Section key={c} title={c}>
+          <div className="grid gap-2">
+            {list.filter((i) => i.cat === c).map((i) => {
+              const inUse = used(i)
+              return (
+                <button key={i.title} onClick={() => onPick(i)}
+                  className={`rounded-2xl border p-3 flex items-center gap-3 text-right overflow-hidden ${inUse ? 'bg-slate-50 border-slate-200 opacity-60' : 'bg-white border-slate-200'}`}>
+                  <span className="text-2xl">{i.icon}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block font-semibold">{i.title} <span className="text-sm font-normal text-slate-500">{pts(i)}</span></span>
+                    <span className="block text-xs text-slate-500 truncate">{typeLabel(i)} · {FOR_LABEL[i.for]}</span>
+                  </span>
+                  <span className={`shrink-0 text-sm font-semibold ${inUse ? 'text-emerald-600' : 'text-indigo-600'}`}>{inUse ? '✓ בשימוש' : '+ להוסיף'}</span>
+                </button>
+              )
+            })}
+          </div>
+        </Section>
+      ))}
+    </>
+  )
+}
+
 function KidWeek({ memberId, onEdit }: { memberId: string; onEdit: (t: Task) => void }) {
   const { state } = useStore()
   const kid = state.members.find((m) => m.id === memberId)
@@ -373,8 +450,11 @@ const ICON_GROUPS: { name: string; icons: string[] }[] = [
 ]
 
 /** Create a task, or edit an existing one (`task`). */
-function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: () => void; kids: Member[]; createdBy: string }) {
+function TaskForm({ task: existing, template, onClose, kids, createdBy }: {
+  task?: Task; template?: NewTaskTemplate; onClose: () => void; kids: Member[]; createdBy: string
+}) {
   const { dispatch } = useStore()
+  const task = existing ?? template
   const [f, setF] = useState({
     title: task?.title ?? '',
     icon: task?.icon ?? '🧹',
@@ -402,15 +482,16 @@ function TaskForm({ task, onClose, kids, createdBy }: { task?: Task; onClose: ()
     : undefined
 
   const save = () => {
-    const days = !homework && f.days.length && f.days.length < 7 ? [...f.days].sort() : undefined
-    const data = { ...f, needsPhoto: f.needsApproval && f.needsPhoto ? true : undefined, title: f.title.trim(), pointsFor: pointsFor && Object.keys(pointsFor).length ? pointsFor : undefined, days }
-    if (task) dispatch({ type: 'updateTask', taskId: task.id, patch: data })
+    // [] / {} / false rather than undefined: undefined is dropped on the way to the server, so an edit could not clear them.
+    const days = !homework && f.days.length && f.days.length < 7 ? [...f.days].sort() : []
+    const data = { ...f, needsPhoto: f.needsApproval && f.needsPhoto, title: f.title.trim(), pointsFor: pointsFor && Object.keys(pointsFor).length ? pointsFor : {}, days }
+    if (existing) dispatch({ type: 'updateTask', taskId: existing.id, patch: data })
     else dispatch({ type: 'addTask', task: { ...data, createdBy } })
     onClose()
   }
 
   return (
-    <Sheet open onClose={onClose} title={task ? 'עריכת משימה' : 'משימה חדשה'}>
+    <Sheet open onClose={onClose} title={existing ? 'עריכת משימה' : 'משימה חדשה'}>
       <Field label="מה המשימה?">
         <input className={inputCls} value={f.title} onChange={(e) => set('title', e.target.value)} placeholder="למשל: להאכיל את הכלב" />
       </Field>

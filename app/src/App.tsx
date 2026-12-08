@@ -128,6 +128,16 @@ function Shell() {
       .catch(() => alert('לא הצלחנו לשמור את הקופונים'))
   }, [])
 
+  // Re-render when the date changes – phones keep the app open overnight, and daily tasks must reset in the morning.
+  const [today, setToday] = useState(dayKey())
+  useEffect(() => {
+    const check = () => setToday(dayKey())
+    const t = setInterval(check, 60_000)
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('focus', check)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', check); window.removeEventListener('focus', check) }
+  }, [])
+
   const member = state.members.find((m) => m.id === who)
   // Parent mode expired (or never unlocked on this device) → back to the picker.
   const locked = member?.role === 'parent' && parentId !== member.id
@@ -145,9 +155,11 @@ function Shell() {
             : ' – בסוף הכול יכול לחזור לאיך שהיה'}
         </div>
       )}
-      {!member || locked ? <Picker onPick={setWho} />
-        : member.role === 'parent' ? <ParentApp member={member} onSwitch={back} />
-        : <ChildApp key={member.id} member={member} onSwitch={back} />}
+      <div key={today}>
+        {!member || locked ? <Picker onPick={setWho} />
+          : member.role === 'parent' ? <ParentApp member={member} onSwitch={back} />
+          : <ChildApp key={member.id} member={member} onSwitch={back} />}
+      </div>
     </>
   )
 }
