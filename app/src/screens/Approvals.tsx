@@ -29,6 +29,7 @@ export function Approvals() {
   const pending = state.completions.filter((c) => c.status === 'pending').sort((a, b) => a.createdAt - b.createdAt)
   const requests = state.purchases.filter((p) => p.status === 'requested')
   const moneyReqs = (state.moneyRequests ?? []).filter((r) => r.status === 'requested')
+  const shopReqs = state.shopping.items.filter((i) => i.pending)
   const cur = state.settings.currencyName
   const [rejecting, setRejecting] = useState<Completion | null>(null)
   const [praising, setPraising] = useState<Completion | null>(null)
@@ -73,6 +74,24 @@ export function Approvals() {
         {pending.length > 0 && <p className="text-xs text-slate-400 mt-2 px-1">✕ מחזיר לילד עם הסבר · ⭐ מאשר עם בונוס ומילה טובה · ✓ מאשר</p>}
       </Section>
 
+      {shopReqs.length > 0 && (
+        <Section title="🛒 בקשות לקניות" aside={shopReqs.length}>
+          <div className="grid gap-2">
+            {shopReqs.map((i) => (
+              <div key={i.id} className="bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3">
+                <Avatar member={byId(i.addedBy)} />
+                <div className="flex-1 min-w-0">
+                  <div className="font-semibold leading-snug">{i.name}{i.qty > 1 ? ` ×${i.qty}` : ''}</div>
+                  <div className="text-sm text-slate-500">{byId(i.addedBy).name}{i.price !== undefined ? ` · ₪${(i.price * i.qty).toFixed(2).replace(/\.00$/, '')}` : ''} · {timeAgo(i.addedAt)}</div>
+                </div>
+                <button onClick={() => dispatch({ type: 'shopRemove', id: i.id })} className="w-10 h-10 rounded-full bg-slate-100 shrink-0" aria-label="לא הפעם">✕</button>
+                <button onClick={() => dispatch({ type: 'shopApprove', id: i.id })} className="w-10 h-10 rounded-full bg-emerald-500 text-white shrink-0" aria-label="לרשימה">✓</button>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-slate-400 mt-2 px-1">✓ נכנס לרשימת הקניות · ✕ לא הפעם</p>
+        </Section>
+      )}
       {moneyReqs.length > 0 && (
         <Section title="💸 בקשות כסף" aside={moneyReqs.length}>
           <div className="grid gap-2">

@@ -33,7 +33,9 @@ export type Action =
   | { type: 'cancelPurchase'; purchaseId: string }
   | { type: 'setGoal'; goal: Omit<FamilyGoal, 'since'>; reset: boolean }
   | { type: 'reset' }
-  | { type: 'shopAdd'; item: NewShoppingItem; memberId: string }
+  | { type: 'shopAdd'; item: NewShoppingItem; memberId: string; ranOut?: boolean }
+  | { type: 'shopApprove'; id: string }
+  | { type: 'basketToggle'; item: NewShoppingItem }
   | { type: 'shopQty'; id: string; qty: number }
   | { type: 'shopRemove'; id: string }
   | { type: 'shopToggleCart'; id: string }
@@ -72,7 +74,7 @@ export type Action =
 
 /** Actions only a parent (signed in with a PIN) may perform. */
 export const PARENT_ONLY: ReadonlySet<Action['type']> = new Set([
-  'review', 'archiveTask', 'grant', 'cancelPurchase', 'setGoal', 'reset', 'shopToggleCart', 'shopCheckout',
+  'review', 'archiveTask', 'grant', 'cancelPurchase', 'setGoal', 'reset', 'shopToggleCart', 'shopCheckout', 'shopApprove', 'basketToggle',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings', 'payAllowance', 'payout',
   'resetActivity', 'timeTravel', 'nudge', 'adjust', 'resolveMoneyRequest', 'giveExtra', 'removeExtra',
   'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver',
@@ -81,7 +83,7 @@ export const PARENT_ONLY: ReadonlySet<Action['type']> = new Set([
 /** Every action type – the server rejects anything else. */
 export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>([
   'complete', 'undo', 'mentor', 'review', 'addTask', 'archiveTask', 'addTest', 'buy', 'grant', 'cancelPurchase',
-  'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout',
+  'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout', 'shopApprove', 'basketToggle',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
   'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra', 'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver',
   'resetActivity', 'timeTravel',
@@ -268,10 +270,35 @@ export function reducer(state: AppState, a: Action): AppState {
       // Same product (or same free-text name) already on the list → just add to the quantity.
       const same = items.find((i) => (a.item.code ? i.code === a.item.code : !i.code && i.name === name))
       const qty = Math.max(1, a.item.qty ?? 1)
+      // A child's addition is a request (a parent approves it) – unless it's "it ran out" on something we always buy.
+      const child = state.members.find((m) => m.id === a.memberId)?.role !== 'parent'
+      const ranOut = child && !!a.ranOut
+      const pending = child && !ranOut
       const next = same
-        ? items.map((i) => (i === same ? { ...i, qty: i.qty + qty } : i))
-        : [...items, { id: uid(), name, code: a.item.code, price: a.item.price, unit: a.item.unit, qty, addedBy: a.memberId, addedAt: Date.now(), inCart: false }]
+        ? items.map((i) => (i === same ? { ...i, qty: i.qty + qty, pending: same.pending && pending ? true : undefined } : i))
+        : [...items, {
+            id: uid(), name, code: a.item.code, price: a.item.price, unit: a.item.unit, qty, addedBy: a.memberId, addedAt: Date.now(), inCart: false,
+            ...(pending ? { pending: true } : {}), ...(ranOut ? { ranOut: true } : {}),
+          }]
       return { ...state, shopping: { ...state.shopping, items: next } }
+    }
+    case 'shopApprove':
+      return { ...state, shopping: { ...state.shopping, items: state.shopping.items.map((i) => (i.id === a.id ? { ...i, pending: undefined } : i)) } }
+    case 'basketToggle': {
+      const basket = state.shopping.basket ?? []
+      const key = (x: { code?: string; name: string }) => x.code ?? x.name
+      const name = String(a.item?.name ?? '').trim().slice(0, 80)
+      if (!name) return state
+      const has = basket.some((b) => key(b) === key({ ...a.item, name }))
+      return {
+        ...state,
+        shopping: {
+          ...state.shopping,
+          basket: has
+            ? basket.filter((b) => key(b) !== key({ ...a.item, name }))
+            : [...basket, { name, code: a.item.code, price: a.item.price, qty: Math.max(1, Math.min(20, a.item.qty ?? 1)) }].slice(-60),
+        },
+      }
     }
     case 'shopQty':
       return {

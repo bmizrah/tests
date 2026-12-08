@@ -288,6 +288,18 @@ export interface ShoppingItem {
   addedAt: number
   /** Ticked off while filling the Shufersal cart. */
   inCart: boolean
+  /** A child asked for it – waits for a parent's OK before it goes to the cart. */
+  pending?: boolean
+  /** "🔔 It ran out" – a child noticed something we always buy is finished. */
+  ranOut?: boolean
+}
+
+/** Something on the fixed basket (🧺 what we buy every time). */
+export interface BasketItem {
+  name: string
+  code?: string
+  price?: number
+  qty: number
 }
 
 export interface ShoppingOrder {
@@ -301,6 +313,7 @@ export interface ShoppingOrder {
 export interface Shopping {
   items: ShoppingItem[]
   orders: ShoppingOrder[]
+  basket?: BasketItem[]
 }
 
 /** A product from Shufersal's public price-transparency file (online store). */

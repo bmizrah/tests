@@ -28,7 +28,7 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
   const [tab, setTab] = useState<TabId>('approve')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const pendingCount =
-    state.completions.filter((c) => c.status === 'pending').length + state.purchases.filter((p) => p.status === 'requested').length + (state.moneyRequests ?? []).filter((r) => r.status === 'requested').length
+    state.completions.filter((c) => c.status === 'pending').length + state.purchases.filter((p) => p.status === 'requested').length + (state.moneyRequests ?? []).filter((r) => r.status === 'requested').length + state.shopping.items.filter((i) => i.pending).length
 
   return (
     <div className="min-h-screen pb-24 bg-slate-50">
@@ -57,7 +57,7 @@ export function ParentApp({ member, onSwitch }: { member: Member; onSwitch: () =
         { id: 'tasks', label: 'משימות', icon: '📋' },
         { id: 'week', label: 'השבוע', icon: '📅' },
         { id: 'wallets', label: 'ארנקים', icon: '💰' },
-        { id: 'groceries', label: 'קניות', icon: '🛒', badge: state.shopping.items.length },
+        { id: 'groceries', label: 'קניות', icon: '🛒', badge: state.shopping.items.filter((i) => !i.pending).length },
         { id: 'family', label: 'משפחה', icon: '🏠' },
       ]} />
     </div>

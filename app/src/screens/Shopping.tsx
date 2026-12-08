@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { Avatar, Empty, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
 import { bookmarklet, cartCode, cartLines, cartUrl, shufersalCode } from '../lib/shufersalCart'
 import { api, useStore } from '../store'
-import type { Deal, FamilyCoupon, FamilyDeal, Member, Product } from '../types'
+import type { Deal, FamilyCoupon, FamilyDeal, Member, Product, ShoppingItem } from '../types'
+import { byDept } from '../lib/aisles'
 
 /**
  * Shufersal has no public ordering API. The whole list goes to the cart through a bookmarklet the parent
@@ -39,8 +40,17 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
   const [deals, setDeals] = useState<FamilyDeal[]>([])
   const [install, setInstall] = useState(false)
   const [sent, setSent] = useState<string | null>(null)
-  const { items, orders } = state.shopping
+  const { items: allItems, orders } = state.shopping
+  const basket = state.shopping.basket ?? []
+  // Children's requests wait for a parent before they count as the list.
+  const items = allItems.filter((i) => !i.pending)
+  const requested = allItems.filter((i) => i.pending)
   const byId = (id: string) => state.members.find((m) => m.id === id)
+  const key = (x: { code?: string; name: string }) => x.code ?? x.name
+  const inBasket = new Set(basket.map(key))
+  const onList = new Set(allItems.map(key))
+  const missingFromBasket = basket.filter((b) => !onList.has(key(b)))
+  const ranOutRecently = items.filter((i) => i.ranOut && i.addedAt > Date.now() - 2 * 864e5)
 
   useEffect(() => { api<CatalogStatus>('/api/products/status').then((r) => r.ok && setCatalog(r.data)) }, [])
   // Deals on what we buy – refreshed when the list changes (a new product may have a deal).
@@ -85,8 +95,8 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
   const suggested = regulars.filter((r) => r.n > 1)
   const others = regulars.filter((r) => r.n === 1).slice(0, 12)
 
-  const add = (p: { name: string; code?: string; price?: number; unit?: string; qty?: number }) => {
-    dispatch({ type: 'shopAdd', item: p, memberId: member.id })
+  const add = (p: { name: string; code?: string; price?: number; unit?: string; qty?: number }, ranOut?: boolean) => {
+    dispatch({ type: 'shopAdd', item: p, memberId: member.id, ranOut })
     setQ('')
     setResults([])
   }
@@ -136,6 +146,70 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
           </div>
         )}
       </div>
+
+      {!q && !isParent && (basket.length > 0 || regulars.length > 0) && (
+        <Section title="🔔 נגמר משהו?" aside="לחיצה = נכנס לרשימה">
+          <div className="flex flex-wrap gap-2">
+            {(basket.length ? missingFromBasket : regulars.slice(0, 12)).map((r) => (
+              <button key={key(r)} onClick={() => add({ ...r, qty: r.qty || 1 }, true)} className="rounded-full bg-white border border-amber-300 px-3 py-1.5 text-sm">
+                🔔 {r.name}
+              </button>
+            ))}
+            {basket.length > 0 && missingFromBasket.length === 0 && <span className="text-sm text-slate-500">הכול כבר ברשימה 👍</span>}
+          </div>
+          <p className="text-xs text-slate-400 mt-2">משהו אחר? מחפשים למעלה – וזה נשלח להורים לאישור.</p>
+        </Section>
+      )}
+
+      {!q && requested.length > 0 && (
+        <Section title={isParent ? '🙋 בקשות של הילדים' : '🙋 מחכה לאישור של ההורים'} aside={requested.length}>
+          <div className="grid gap-2">
+            {requested.map((i) => (
+              <div key={i.id} className="bg-amber-50 rounded-2xl border border-amber-200 p-3 flex items-center gap-3">
+                {byId(i.addedBy) && <Avatar member={byId(i.addedBy)!} size="sm" />}
+                <div className="flex-1 min-w-0">
+                  <div className="font-medium leading-snug">{i.name}{i.qty > 1 ? ` ×${i.qty}` : ''}</div>
+                  <div className="text-xs text-slate-500">{byId(i.addedBy)?.name}{i.price !== undefined ? ` · ${money(i.price * i.qty)}` : ''}</div>
+                </div>
+                {isParent ? (
+                  <>
+                    <button onClick={() => dispatch({ type: 'shopRemove', id: i.id })} className="w-10 h-10 rounded-full bg-white border border-slate-200" aria-label="לא הפעם">✕</button>
+                    <button onClick={() => dispatch({ type: 'shopApprove', id: i.id })} className="w-10 h-10 rounded-full bg-emerald-500 text-white" aria-label="לאשר">✓</button>
+                  </>
+                ) : i.addedBy === member.id && (
+                  <button onClick={() => dispatch({ type: 'shopRemove', id: i.id })} className="text-xs text-slate-500 px-2">ביטול</button>
+                )}
+              </div>
+            ))}
+          </div>
+          {isParent && requested.length > 1 && (
+            <button onClick={() => requested.forEach((i) => dispatch({ type: 'shopApprove', id: i.id }))} className="w-full mt-2 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold py-2.5">
+              ✓ לאשר הכול ({requested.length})
+            </button>
+          )}
+        </Section>
+      )}
+
+      {isParent && !q && (
+        <Section title="🧺 הסל הקבוע" aside={basket.length ? `${basket.length} מוצרים` : undefined}>
+          {basket.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-3 text-sm text-slate-600">
+              מה קונים כל פעם? לוחצים על ☆ ליד מוצר ברשימה – והוא נכנס לסל הקבוע. אחר כך לחיצה אחת מוסיפה את כל מה שחסר.
+            </div>
+          ) : (
+            <div className="bg-white rounded-2xl border border-slate-200 p-3">
+              <div className="flex flex-wrap gap-1.5 mb-3">
+                {basket.map((b) => onList.has(key(b))
+                  ? <span key={key(b)} className="rounded-full bg-emerald-50 text-emerald-800 px-3 py-1.5 text-sm">✓ {b.name}</span>
+                  : <button key={key(b)} onClick={() => add(b)} className="rounded-full bg-slate-50 border border-slate-200 px-3 py-1.5 text-sm">+ {b.name}{b.qty > 1 ? ` ×${b.qty}` : ''}</button>)}
+              </div>
+              <button className={`${btnPrimary} w-full`} disabled={!missingFromBasket.length} onClick={() => missingFromBasket.forEach((b) => add(b))}>
+                {missingFromBasket.length ? `🧺 להוסיף את מה שחסר (${missingFromBasket.length})` : '✓ כל הסל כבר ברשימה'}
+              </button>
+            </div>
+          )}
+        </Section>
+      )}
 
       {suggested.length > 0 && !q && (
         <Section title="💡 מומלץ להזמנה" aside="קניתם כמה פעמים">
@@ -260,9 +334,16 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
             </button>
           </div>
         )}
+        {isParent && ranOutRecently.length > 0 && (
+          <div className="mb-3 rounded-2xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">
+            🔔 <b>נגמר בבית:</b> {ranOutRecently.map((i) => `${i.name} (${byId(i.addedBy)?.name ?? ''})`).join(', ')}
+          </div>
+        )}
         <div className="grid gap-2">
           {items.length === 0 && <Empty>הרשימה ריקה. מה נגמר בבית?</Empty>}
-          {items.map((i) => {
+          {byDept(items).map((g) => (<Fragment key={g.dept.id}>
+          {items.length > 3 && <div className="text-xs font-semibold text-slate-500 mt-1 px-1">{g.dept.icon} {g.dept.label}</div>}
+          {g.items.map((i: ShoppingItem) => {
             const by = byId(i.addedBy)
             const url = i.code ? shufersalProductUrl(i.code) : shufersalSearchUrl(i.name)
             return (
@@ -275,6 +356,7 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
                 ) : by && <Avatar member={by} size="sm" />}
                 <div className="flex-1 min-w-0">
                   <div className={`font-medium leading-snug ${i.inCart ? 'line-through text-slate-400' : ''}`}>{i.name}</div>
+                  {i.ranOut && <div className="text-xs text-amber-700">🔔 {by?.name} סימן/ה שנגמר</div>}
                   <div className="text-xs text-slate-500">
                     {i.price !== undefined ? `${money(i.price)}${i.qty > 1 ? ` × ${i.qty} = ${money(i.price * i.qty)}` : ''}` : 'בלי מוצר ספציפי'}
                   </div>
@@ -294,6 +376,11 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
                   </div>
                 ) : (
                   <div className="flex items-center gap-1 shrink-0">
+                    {isParent && (
+                      <button onClick={() => dispatch({ type: 'basketToggle', item: { name: i.name, code: i.code, price: i.price, qty: i.qty } })}
+                        className={`w-8 h-8 rounded-full ${inBasket.has(key(i)) ? 'text-amber-500' : 'text-slate-300'}`} aria-label={inBasket.has(key(i)) ? 'להוציא מהסל הקבוע' : 'להכניס לסל הקבוע'}
+                        title="הסל הקבוע">{inBasket.has(key(i)) ? '★' : '☆'}</button>
+                    )}
                     <button onClick={() => dispatch({ type: 'shopQty', id: i.id, qty: i.qty - 1 })} className="w-8 h-8 rounded-full bg-slate-100" aria-label="פחות">−</button>
                     <span className="w-6 text-center font-semibold">{i.qty}</span>
                     <button onClick={() => dispatch({ type: 'shopQty', id: i.id, qty: i.qty + 1 })} className="w-8 h-8 rounded-full bg-slate-100" aria-label="עוד">+</button>
@@ -302,6 +389,7 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
               </div>
             )
           })}
+          </Fragment>))}
         </div>
         {cartMode && (
           <>
@@ -315,6 +403,8 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
           </>
         )}
       </Section>
+
+      {isParent && orders.length > 0 && <Spending orders={orders} />}
 
       {isParent && orders.length > 0 && (
         <Section title="הזמנות קודמות">
@@ -337,6 +427,52 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
         if (r.ok) setCatalog(r.data)
       }} />
     </>
+  )
+}
+
+/** How much the family ordered each month (only orders closed in the app). */
+function Spending({ orders }: { orders: { total: number; at: number; items: { name: string; qty: number; price?: number }[] }[] }) {
+  const month = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
+  const now = new Date()
+  const months = Array.from({ length: 6 }, (_, k) => month(new Date(now.getFullYear(), now.getMonth() - 5 + k, 1).getTime()))
+  const totals = months.map((m) => orders.filter((o) => month(o.at) === m).reduce((s, o) => s + o.total, 0))
+  const max = Math.max(...totals, 1)
+  const thisMonth = totals[5]
+  const past = totals.slice(0, 5).filter((t) => t > 0)
+  const avg = past.length ? past.reduce((s, t) => s + t, 0) / past.length : 0
+  // What cost the most this month.
+  const top = new Map<string, number>()
+  for (const o of orders.filter((x) => month(x.at) === months[5])) for (const i of o.items) top.set(i.name, (top.get(i.name) ?? 0) + (i.price ?? 0) * i.qty)
+  const topList = [...top.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 3)
+  const HE_MONTHS = ['ינו׳', 'פבר׳', 'מרץ', 'אפר׳', 'מאי', 'יוני', 'יולי', 'אוג׳', 'ספט׳', 'אוק׳', 'נוב׳', 'דצמ׳']
+  return (
+    <Section title="💰 כמה הזמנו" aside="לפי ההזמנות שנסגרו כאן">
+      <div className="bg-white rounded-2xl border border-slate-200 p-3">
+        <div className="flex items-baseline justify-between mb-3">
+          <div><div className="text-xs text-slate-500">החודש</div><div className="text-2xl font-extrabold">{money(Math.round(thisMonth))}</div></div>
+          {avg > 0 && (
+            <div className="text-left text-sm">
+              <div className="text-xs text-slate-500">ממוצע בחודשים הקודמים</div>
+              <div className="font-semibold">{money(Math.round(avg))}</div>
+            </div>
+          )}
+        </div>
+        <div className="grid grid-cols-6 gap-2 items-end h-24 mb-1">
+          {totals.map((t, k) => (
+            <div key={months[k]} className="flex flex-col items-center justify-end h-full">
+              <div className="text-[10px] text-slate-500 mb-0.5">{t ? Math.round(t) : ''}</div>
+              <div className={`w-full rounded-t-md ${k === 5 ? 'bg-indigo-500' : 'bg-indigo-200'}`} style={{ height: `${Math.max(t ? 4 : 0, (t / max) * 64)}px` }} />
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-6 gap-2 text-[11px] text-slate-500 text-center">
+          {months.map((m) => <div key={m}>{HE_MONTHS[Number(m.slice(5)) - 1]}</div>)}
+        </div>
+        {topList.length > 0 && (
+          <div className="text-xs text-slate-500 mt-3">הכי הרבה החודש: {topList.map(([n, v]) => `${n} (${money(Math.round(v))})`).join(' · ')}</div>
+        )}
+      </div>
+    </Section>
   )
 }
 
