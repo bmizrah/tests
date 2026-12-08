@@ -8,7 +8,7 @@ import { indexAt } from '../lib/market'
 import { PHOTO_ID } from '../lib/photoId'
 import { DATE, TIME } from '../lib/schedule'
 import {
-  addMonths, allowancePaid, convertedInMonth, depositValue, giftFor, round2, savingsInvested, unitsHeld, walletBalance,
+  addMonths, allowancePaid, convertedInMonth, depositValue, giftFor, round2, savingsInvested, unitsHeld, advanceLimit, walletBalance,
 } from '../lib/wallet'
 import { createSeed, defaultWallet } from '../seed'
 import type { Activity, AppState, Completion, FamilyGoal, LedgerEntry, Reward, ShoppingItem, Task, WalletSettings } from '../types'
@@ -367,9 +367,9 @@ export function reducer(state: AppState, a: Action): AppState {
       return credits.length ? { ...state, ledger: [...state.ledger, ...credits] } : state
     }
     case 'payout': {
-      // Parent hands over real money (cash / Bit) – leaves the wallet.
+      // Parent hands over real money (cash / Bit) – leaves the wallet. May go below zero as an advance (up to a month's pocket money).
       const amount = money(a.amount)
-      if (!amount || amount > walletBalance(state, a.memberId)) return state
+      if (!amount || amount > round2(walletBalance(state, a.memberId) + advanceLimit(state, a.memberId))) return state
       return { ...state, ledger: [...state.ledger, entry({ memberId: a.memberId, kind: 'payout', amount: -amount, note: a.note, by: a.by })] }
     }
     case 'adjust': {

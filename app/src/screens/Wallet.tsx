@@ -4,7 +4,7 @@ import { children, coinsOf } from '../lib/game'
 import { closesSince, indexAt, lastDayChange, latestClose } from '../lib/market'
 import {
   addMonths, allowancePaid, breakdown, convertedInMonth, daysLeft, depositValue, giftAmount, giftDue, giftFor, hebrewMonth, monthKey,
-  monthSummary, openDeposits, pct, previousMonth, round2, savingsInvested, savingsTotal, shekel, walletBalance, whatIfWithdraw, withdrawn,
+  monthSummary, openDeposits, pct, previousMonth, round2, savingsInvested, savingsTotal, shekel, advanceLimit, walletBalance, whatIfWithdraw, withdrawn,
 } from '../lib/wallet'
 import { useStore } from '../store'
 import type { Deposit, LedgerEntry, MarketData, Member } from '../types'
@@ -19,7 +19,7 @@ const KIND: Record<LedgerEntry['kind'], { label: string; icon: string }> = {
   withdraw: { label: 'משיכה מההשקעה', icon: '↩️' },
   matured: { label: 'פיקדון הבשיל', icon: '🎉' },
   payout: { label: 'קיבלתי כסף', icon: '👛' },
-  adjust: { label: 'עדכון מההורים', icon: '✏️' },
+  adjust: { label: 'מתנה / קנס מההורים', icon: '🎁' },
 }
 
 const parseAmount = (v: string) => Math.max(0, Math.round(Number(v.replace(/[^\d.]/g, '')) * 100) / 100 || 0)
@@ -79,7 +79,13 @@ export function KidMoney({ member }: { member: Member }) {
     <>
       <div className="rounded-3xl p-5 mb-5 text-white bg-gradient-to-br from-emerald-500 to-teal-700 shadow-lg">
         <div className="text-sm opacity-90">👛 בארנק שלי</div>
-        <div className="text-4xl font-extrabold my-1">{shekel(balance)}</div>
+        <div className={`text-4xl font-extrabold my-1 ${balance < 0 ? 'text-rose-100' : ''}`}>{balance < 0 ? `-${shekel(-balance)}` : shekel(balance)}</div>
+        {balance < 0 && (
+          <div className="text-sm bg-white/15 rounded-xl px-3 py-2 my-2">
+            📌 קיבלת {shekel(-balance)} מראש (מקדמה). זה יורד מדמי הכיס הבאים – ועד אז אי אפשר להשקיע או לבקש כסף.
+            מטבעות שהופכים לכסף מקטינים את זה.
+          </div>
+        )}
         <div className="text-sm opacity-90">📈 בהשקעה: {shekel(value)}{deposits.length ? ` (${pct(b.marketPct)} מהבורסה)` : ''}</div>
         <div className="grid grid-cols-3 gap-2 mt-4">
           <button onClick={() => setConvertOpen(true)} className="rounded-2xl bg-white/20 py-2.5 font-semibold text-sm">🪙 להמיר</button>
@@ -359,14 +365,14 @@ function MonthCard({ memberId, month, title }: { memberId: string; month: string
       <div className="grid gap-1">
         {row('💵 דמי כיס', m.allowance)}
         {row('🪙 מטבעות שהפכו לכסף', m.converted)}
-        {row('✏️ תוספות/הורדות מההורים', m.adjusted)}
+        {row('🎁 מתנות / קנסות מההורים', m.adjusted)}
         {row('🎁 מתנה מאבא בהשקעה', m.gifts)}
-        {row('💸 כסף נוסף (מחוץ לארנק)', m.extras)}
+        {row('🛍️ כסף מחוץ לדמי הכיס', m.extras)}
         {m.total === 0 && <div className="text-slate-400">עוד לא נכנס כסף החודש</div>}
       </div>
       {m.extrasList.length > 0 && (
         <div className="mt-2 rounded-xl bg-slate-50 p-2 text-xs text-slate-600 grid gap-0.5">
-          {m.extrasList.map((x) => <div key={x.id}>💸 {shekel(x.amount)} – {x.note} ({new Date(x.at).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })})</div>)}
+          {m.extrasList.map((x) => <div key={x.id}>🛍️ {shekel(x.amount)} – {x.note} ({new Date(x.at).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' })})</div>)}
         </div>
       )}
       <div className="flex justify-between font-bold border-t border-slate-100 mt-2 pt-2">
@@ -432,7 +438,7 @@ export function ParentWallets() {
           onChange={(e) => dispatch({ type: 'setSettings', wallet: { ...w, autoAllowance: e.target.checked } })} />
         לזכות דמי כיס לבד ב-1 לכל חודש
       </label>
-      <p className="text-xs text-slate-400 mb-5 px-1">הזיכוי נרשם בארנק. כשנותנים כסף בפועל (מזומן / ביט) – לוחצים על הילד ← "נתתי כסף".</p>
+      <p className="text-xs text-slate-400 mb-5 px-1">הזיכוי נרשם בארנק. כשנותנים כסף ביד או בביט – לוחצים על הילד ← "💵 נתתי כסף".</p>
 
       <Section title='🏦 "הבנק של אבא"' aside={shekel(inWallets + inInvest + pendingGifts)}>
         <div className="bg-white rounded-2xl border border-slate-200 p-3 grid grid-cols-3 text-center text-sm">
@@ -455,7 +461,9 @@ export function ParentWallets() {
                 <div className="flex-1 min-w-0">
                   <div className="font-semibold">{k.name}{req > 0 && <span className="text-xs text-amber-700 font-normal"> · 💸 {req} בקשות</span>}</div>
                   <div className="text-sm text-slate-500">
-                    👛 {shekel(walletBalance(state, k.id))} · 📈 {shekel(b.value)}
+                    {walletBalance(state, k.id) < 0
+                      ? <span className="text-rose-600 font-semibold">📌 מקדמה {shekel(-walletBalance(state, k.id))}</span>
+                      : <>👛 {shekel(walletBalance(state, k.id))}</>} · 📈 {shekel(b.value)}
                     {b.principal > 0 && <span className={upDown(b.market)}> ({pct(b.marketPct)})</span>}
                   </div>
                   <div className="text-xs text-slate-400">🪙 המרות החודש: {shekel(convertedInMonth(state, k.id))} מתוך {shekel(cap)}</div>
@@ -508,6 +516,7 @@ function KidMoneySheet({ member, onClose }: { member: Member; onClose: () => voi
   const { state, dispatch } = useStore()
   const [mode, setMode] = useState<null | 'pay' | 'adjust' | 'extra'>(null)
   const bal = walletBalance(state, member.id)
+  const limit = advanceLimit(state, member.id)
   const b = breakdown(openDeposits(state, member.id), state.market)
   const goal = state.savingsGoals?.[member.id]
   const history = state.ledger.filter((e) => e.memberId === member.id).slice(-15).reverse()
@@ -515,7 +524,9 @@ function KidMoneySheet({ member, onClose }: { member: Member; onClose: () => voi
   return (
     <Sheet open onClose={onClose} title={`💰 ${member.name}`}>
       <div className="grid grid-cols-2 gap-2 mb-3 text-center">
-        <div className="rounded-2xl bg-emerald-50 p-3"><div className="text-xs text-emerald-800">👛 בארנק</div><div className="text-xl font-bold">{shekel(bal)}</div></div>
+        {bal < 0
+          ? <div className="rounded-2xl bg-rose-50 p-3"><div className="text-xs text-rose-800">📌 מקדמה (קיבל/ה מראש)</div><div className="text-xl font-bold text-rose-700">-{shekel(-bal)}</div><div className="text-[11px] text-rose-700">יירד מדמי הכיס הבאים</div></div>
+          : <div className="rounded-2xl bg-emerald-50 p-3"><div className="text-xs text-emerald-800">👛 בארנק</div><div className="text-xl font-bold">{shekel(bal)}</div></div>}
         <div className="rounded-2xl bg-indigo-50 p-3"><div className="text-xs text-indigo-800">📈 בהשקעה</div><div className="text-xl font-bold">{shekel(b.value)}</div>
           {b.principal > 0 && <div className={`text-xs ${upDown(b.market)}`}>{signed(b.market)} מהבורסה · 🎁 {shekel(b.gift + b.giftPending)}</div>}</div>
       </div>
@@ -525,23 +536,33 @@ function KidMoneySheet({ member, onClose }: { member: Member; onClose: () => voi
           <Bar value={Math.min(1, b.value / goal.amount)} className="bg-indigo-500" />
         </div>
       )}
-      <div className="grid grid-cols-3 gap-2 mb-4">
-        <button onClick={() => setMode('pay')} disabled={bal <= 0} className="rounded-xl bg-emerald-500 text-white text-sm font-semibold py-2 disabled:opacity-40">👛 נתתי כסף</button>
-        <button onClick={() => setMode('adjust')} className="rounded-xl bg-slate-100 text-sm font-semibold py-2">✏️ להוסיף/להוריד</button>
-        <button onClick={() => setMode('extra')} className="rounded-xl bg-amber-100 text-sm font-semibold py-2">💸 כסף נוסף</button>
+      <div className="grid gap-2 mb-4">
+        {[
+          { id: 'pay' as const, icon: '💵', title: 'נתתי כסף ביד / בביט', sub: 'יורד מהארנק. אפשר גם יותר ממה שיש – כמקדמה', cls: 'bg-emerald-50 border-emerald-200', off: bal + limit <= 0 },
+          { id: 'adjust' as const, icon: '🎁', title: 'מתנה או קנס', sub: 'מוסיף לארנק (יום הולדת) או מוריד (כוס שנשברה)', cls: 'bg-white border-slate-200', off: false },
+          { id: 'extra' as const, icon: '🛍️', title: 'כסף מחוץ לדמי הכיס', sub: 'רק לרישום (טיול, קניון) – הארנק לא משתנה', cls: 'bg-amber-50 border-amber-200', off: false },
+        ].map((x) => (
+          <button key={x.id} onClick={() => setMode(mode === x.id ? null : x.id)} disabled={x.off}
+            className={`text-right rounded-2xl border p-3 flex items-center gap-3 disabled:opacity-40 ${x.cls} ${mode === x.id ? 'ring-2 ring-indigo-400' : ''}`}>
+            <span className="text-2xl">{x.icon}</span>
+            <span className="flex-1"><span className="block font-semibold">{x.title}</span><span className="block text-xs text-slate-500">{x.sub}</span></span>
+            <span className="text-slate-400">{mode === x.id ? '▴' : '▾'}</span>
+          </button>
+        ))}
       </div>
-      {mode === 'pay' && <AmountForm title="כמה נתת מהארנק? (מזומן / ביט)" max={bal} placeholder="למשל: ביט לסרט" button="לרשום – יוצא מהארנק"
+      {mode === 'pay' && <AmountForm title={`כמה נתת ל${member.name}? (יש בארנק ${shekel(bal)})`} max={round2(bal + limit)} placeholder="למשל: ביט לסרט" button="לרשום – יורד מהארנק"
+        hint={(amount) => amount > bal ? `📌 ${shekel(round2(amount - Math.max(0, bal)))} מזה מקדמה – יירד מדמי הכיס הבאים (אפשר מקדמה עד ${shekel(limit)})` : null}
         onDone={(amount, note) => { if (amount) dispatch({ type: 'payout', memberId: member.id, amount, note: note || undefined, by: '' }); setMode(null) }} />}
       {mode === 'adjust' && <AdjustForm bal={bal}
         onDone={(amount, note) => { if (amount) dispatch({ type: 'adjust', memberId: member.id, amount, note, by: '' }); setMode(null) }} />}
-      {mode === 'extra' && <AmountForm title="כסף שנתת מחוץ לארנק – הילד רואה כמה הגיע אליו (לא משנה את הארנק)" placeholder="למשל: טיול בקניון" button="לרשום" needNote
+      {mode === 'extra' && <AmountForm title="כסף שנתת מחוץ לדמי הכיס – רק כדי שיראו כמה הגיע אליהם החודש" placeholder="למשל: טיול בקניון" button="לרשום" needNote
         onDone={(amount, note) => { if (amount) dispatch({ type: 'giveExtra', memberId: member.id, amount, note, by: '' }); setMode(null) }} />}
 
       <div className="mb-4"><MonthCard memberId={member.id} month={monthKey()} title={`📅 מה הגיע ל${member.name} ב${hebrewMonth(monthKey())}`} /></div>
 
       {extras.length > 0 && (
         <div className="mb-4">
-          <div className="text-sm font-semibold mb-1">💸 כסף נוסף (מחוץ לארנק)</div>
+          <div className="text-sm font-semibold mb-1">🛍️ כסף מחוץ לדמי הכיס</div>
           <div className="bg-white rounded-2xl border border-slate-200 divide-y divide-slate-100 text-sm">
             {extras.map((x) => (
               <div key={x.id} className="flex items-center gap-2 p-2">
@@ -570,8 +591,8 @@ function KidMoneySheet({ member, onClose }: { member: Member; onClose: () => voi
   )
 }
 
-function AmountForm({ title, max, placeholder, button, needNote, onDone }: {
-  title: string; max?: number; placeholder: string; button: string; needNote?: boolean; onDone: (amount: number, note: string) => void
+function AmountForm({ title, max, placeholder, button, needNote, hint, onDone }: {
+  title: string; max?: number; placeholder: string; button: string; needNote?: boolean; hint?: (amount: number) => string | null; onDone: (amount: number, note: string) => void
 }) {
   const [v, setV] = useState('')
   const [note, setNote] = useState('')
@@ -589,6 +610,8 @@ function AmountForm({ title, max, placeholder, button, needNote, onDone }: {
           <input className={inputCls} value={note} onChange={(e) => setNote(e.target.value)} placeholder={placeholder} maxLength={80} />
         </label>
       </div>
+      {max !== undefined && parseAmount(v) > max && <div className="text-xs text-rose-600 mb-2">אפשר עד {shekel(max)} – נרשום {shekel(max)}</div>}
+      {hint?.(amount) && <div className="text-xs text-amber-800 bg-amber-50 rounded-lg p-2 mb-2">{hint(amount)}</div>}
       <div className="flex gap-2">
         <button className={`${btnPrimary} flex-1`} disabled={amount <= 0 || (needNote && !note.trim())} onClick={() => onDone(amount, note.trim())}>{button}{amount > 0 ? ` (${shekel(amount)})` : ''}</button>
         <button className={btnGhost} onClick={() => onDone(0, '')}>ביטול</button>

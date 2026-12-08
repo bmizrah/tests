@@ -147,3 +147,11 @@ export const previousMonth = (month = monthKey()) => {
   const [y, m] = month.split('-').map(Number)
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`
 }
+
+/**
+ * An advance: a parent may hand over more than the wallet holds, up to one month of base pocket money.
+ * The wallet goes below zero, and the next pocket money pays it back by itself.
+ */
+export function advanceLimit(s: AppState, memberId: string): number {
+  return Math.max(0, s.settings.wallet.members[memberId]?.base ?? 0)
+}
