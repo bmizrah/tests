@@ -3,7 +3,7 @@
  * the browser applies an action immediately (snappy UI), the server applies the
  * same action authoritatively, saves it, and broadcasts the result to every device.
  */
-import { addDays, coinsOf, dayKey, homeworkPoints, periodKey, taskPoints } from '../lib/game'
+import { addDays, coinsOf, dayKey, homeworkPoints, needsOk, periodKey, taskPoints } from '../lib/game'
 import { indexAt } from '../lib/market'
 import { PHOTO_ID } from '../lib/photoId'
 import { DATE, TIME } from '../lib/schedule'
@@ -195,7 +195,7 @@ export function reducer(state: AppState, a: Action): AppState {
         memberId: a.memberId,
         periodKey: pk,
         points: task.kind === 'homework' ? homeworkPoints(task) : taskPoints(task, a.memberId),
-        status: task.needsApproval ? 'pending' : 'approved',
+        status: needsOk(task, a.memberId) ? 'pending' : 'approved',
         createdAt: clockNow(),
         ...(photo ? { photo } : {}),
       }
@@ -245,7 +245,7 @@ export function reducer(state: AppState, a: Action): AppState {
         kind: 'homework',
         recurrence: 'once',
         assignees: [a.memberId],
-        needsApproval: false,
+        needsApproval: true,
         dueDate: due,
         active: true,
         createdBy: a.memberId,

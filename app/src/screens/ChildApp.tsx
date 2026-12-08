@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { TaskCard, type Skin } from '../components/TaskCard'
 import { Avatar, Bar, BottomNav, Empty, Field, Section, Sheet, Toast, btnGhost, btnPrimary, inputCls, pal } from '../components/ui'
-import { children, coinsOf, dayKey, homeworkPoints, taskPoints, levelInfo, levelTitle, pendingOf, rewardsFor, streakOf, tasksFor, weekCompare, xpOf, type TodayItem } from '../lib/game'
+import { children, coinsOf, dayKey, homeworkPoints, needsOk, taskPoints, levelInfo, levelTitle, pendingOf, rewardsFor, streakOf, tasksFor, weekCompare, xpOf, type TodayItem } from '../lib/game'
 import { MENTOR_POINTS, useStore } from '../store'
 import type { Member, Task } from '../types'
 import { Announcements, Family, KudosInbox } from './Family'
@@ -62,7 +62,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
     }
     const pts = item.task.kind === 'homework' ? homeworkPoints(item.task) : taskPoints(item.task, member.id)
     dispatch({ type: 'complete', taskId: item.task.id, memberId: member.id })
-    if (item.task.needsApproval) flash('נשלח לאישור ⏳')
+    if (needsOk(item.task, member.id)) flash('נשלח לאישור ⏳')
     else {
       const after = levelInfo(xp + pts).level
       flash(after > lvl.level ? `🎉 עלית לרמה ${after}!` : `+${pts} ${cur} 💪`)
@@ -218,7 +218,7 @@ function Study({ member, skin, card }: { member: Member; skin: Skin; card: (i: T
     if (mode === 'test') dispatch({ type: 'addTest', memberId: member.id, subject: title.trim(), date })
     else dispatch({ type: 'addTask', task: {
       title: title.trim(), icon: '📝', points: 15, kind: 'homework', recurrence: 'once',
-      assignees: [member.id], needsApproval: false, dueDate: date, createdBy: member.id,
+      assignees: [member.id], needsApproval: true, dueDate: date, createdBy: member.id,
     } })
     close()
   }
@@ -232,7 +232,7 @@ function Study({ member, skin, card }: { member: Member; skin: Skin; card: (i: T
       <Section title="מה מחכה לי" aside="מקבלים נקודות על התמדה, לא על ציונים">
         <div className="grid gap-2">{items.length ? items.map(card) : <Empty>אין כרגע. מה יש לך השבוע? {skin === 'kid' ? '✏️' : ''}</Empty>}</div>
       </Section>
-      <p className="text-xs text-slate-400 px-1">💡 מבחן נחלק אוטומטית לעד 3 מפגשי הכנה בימים שלפניו. שיעורי בית שהוגשו בזמן שווים את מלוא הנקודות.</p>
+      <p className="text-xs text-slate-400 px-1">✅ מה שמוסיפים כאן בעצמך – המטבעות נכנסים אחרי שאבא או אמא מאשרים. 💡 מבחן נחלק אוטומטית לעד 3 מפגשי הכנה בימים שלפניו. שיעורי בית שהוגשו בזמן שווים את מלוא הנקודות.</p>
 
       <Sheet open={mode !== null} onClose={close} title={mode === 'test' ? '🧪 מבחן חדש' : '📝 שיעורי בית'}>
         <Field label={mode === 'test' ? 'מקצוע' : 'מה צריך לעשות?'}>

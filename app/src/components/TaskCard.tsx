@@ -1,4 +1,4 @@
-import { dayKey, daysUntil, hebrewDay, homeworkPoints, taskPoints, type TodayItem } from '../lib/game'
+import { dayKey, daysUntil, hebrewDay, homeworkPoints, needsOk, taskPoints, type TodayItem } from '../lib/game'
 
 export type Skin = 'kid' | 'teen'
 
@@ -24,7 +24,8 @@ export function TaskCard({ item, skin, onDo, onUndo, onEdit, currency, memberId 
   const pending = done?.status === 'pending'
   const approved = done?.status === 'approved'
   const pts = task.kind === 'homework' ? homeworkPoints(task) : taskPoints(task, memberId)
-  const canUndo = done && (pending || (!task.needsApproval && dayKey(new Date(done.createdAt)) === dayKey()))
+  const ok = needsOk(task, memberId)
+  const canUndo = done && (pending || (!ok && dayKey(new Date(done.createdAt)) === dayKey()))
   const kid = skin === 'kid'
 
   return (
@@ -38,7 +39,7 @@ export function TaskCard({ item, skin, onDo, onUndo, onEdit, currency, memberId 
         <div className={`font-semibold ${kid ? 'text-lg' : ''} ${approved ? 'line-through' : ''}`}>{task.title}</div>
         <div className="text-sm text-slate-500 flex flex-wrap gap-x-2">
           <span>+{pts} {currency}</span>
-          {task.needsApproval && !done && <span>{task.needsPhoto ? '· 📸 מצלמים כשמסיימים' : '· צריך אישור הורה'}</span>}
+          {ok && !done && <span>{task.needsPhoto ? '· 📸 מצלמים כשמסיימים' : '· צריך אישור הורה'}</span>}
           {pending && <span className="text-amber-600">· ממתין לאישור ⏳</span>}
           {task.dueDate && !approved && <span className={dueLabel(task.dueDate).cls}>· {dueLabel(task.dueDate).text}</span>}
         </div>

@@ -98,6 +98,9 @@ export function currentCompletion(state: AppState, task: Task, memberId?: string
   )
 }
 
+/** Needs a parent's OK before the coins count – also homework a child added for themselves (decision 27). */
+export const needsOk = (t: Task, memberId?: string) => t.needsApproval || (t.kind === 'homework' && !!t.createdBy && t.createdBy === memberId)
+
 export interface TodayItem {
   task: Task
   done?: Completion
