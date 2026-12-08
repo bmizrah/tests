@@ -330,7 +330,7 @@ export function reducer(state: AppState, a: Action): AppState {
       }
       return {
         ...state,
-        shopping: { items: state.shopping.items.filter((i) => !i.inCart), orders: [...state.shopping.orders, order] },
+        shopping: { ...state.shopping, items: state.shopping.items.filter((i) => !i.inCart), orders: [...state.shopping.orders, order] },
       }
     }
 
@@ -524,7 +524,7 @@ export function reducer(state: AppState, a: Action): AppState {
         purchases: [],
         ledger: [],
         deposits: [],
-        shopping: { items: [], orders: [] },
+        shopping: { items: [], orders: [], basket: state.shopping.basket },
         settings: { ...state.settings, goal: { ...state.settings.goal, since: Date.now() } },
       }
     case 'timeTravel': {
