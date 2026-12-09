@@ -28,7 +28,7 @@ export interface Online {
   leave: () => void
 }
 
-export const computer = (level: Level): Player => ({ name: `המחשב (${levelLabel(level)})`, emoji: '🤖', ai: level })
+export const computer = (level: Level): Player => ({ name: 'המחשב', emoji: '🤖', ai: level })
 export const asPlayer = (m: Member): Player => ({ name: m.name, emoji: m.emoji, memberId: m.id })
 
 // ---------------- personal records (on this phone, per family member – never compared between siblings) ----------------
@@ -140,9 +140,9 @@ export function SetupSheet({ me, title, art, onStart, onClose, extra }: {
 
 // ---------------- the game frame ----------------
 
-export function GameFrame({ title, onBack, actions, children }: { title: string; onBack: () => void; actions?: ReactNode; children: ReactNode }) {
+export function GameFrame({ title, onBack, actions, children, felt }: { title: string; onBack: () => void; actions?: ReactNode; children: ReactNode; felt?: boolean }) {
   return (
-    <div className="fixed inset-0 z-40 overflow-y-auto bg-[radial-gradient(ellipse_at_top,_#312e81_0%,_#1e1b4b_45%,_#0f172a_100%)] text-white">
+    <div className={`fixed inset-0 z-40 overflow-y-auto text-white ${felt ? 'felt-table' : 'bg-[radial-gradient(ellipse_at_top,_#312e81_0%,_#1e1b4b_45%,_#0f172a_100%)]'}`}>
       <div className="max-w-xl mx-auto px-4 pt-4 pb-10 min-h-full flex flex-col">
         <div className="flex items-center gap-2 mb-4">
           <button onClick={onBack} className="rounded-full bg-white/10 px-3 py-1.5 text-sm font-semibold active:scale-95">→ למשחקים</button>
@@ -171,7 +171,7 @@ export function PlayersBar({ players, turn, tokens, thinking, over, me }: { play
             <span className="text-2xl">{p.emoji}</span>
             <div className="flex-1 min-w-0">
               <div className="font-bold truncate text-sm">{p.name}{me === i ? ' (את/ה)' : ''}</div>
-              <div className="text-[11px] text-white/70 h-4">{on ? (p.ai && thinking ? <span className="thinking">חושב</span> : me !== undefined && me !== i ? 'משחק/ת…' : 'התור שלך') : ''}</div>
+              <div className="text-[11px] text-white/70 h-4">{!on && p.ai ? `רמה ${levelLabel(p.ai)}` : on ? (p.ai && thinking ? <span className="thinking">חושב</span> : me !== undefined && me !== i ? 'משחק/ת…' : 'התור שלך') : ''}</div>
             </div>
             <span className="shrink-0">{tokens[i]}</span>
           </div>

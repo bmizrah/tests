@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { N, bestMove, count, legalMoves, type Move, type Rules, type Side } from './checkers'
 import { encodeMove, replayCheckers } from './matches'
-import { GameFrame, IconBtn, PlayersBar, ResultCard, recordResult, resultText, type Online, type Setup } from './shell'
+import { GameFrame, IconBtn, ResultCard, levelLabel, recordResult, resultText, type Online, type Setup } from './shell'
 
 /**
  * ⚪🔴 Checkers – tap a piece, then where to go. The game is a list of moves; the board on screen catches up
@@ -141,58 +141,98 @@ export function CheckersGame({ setup, rules: localRules, onBack, onAgain, online
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const p = board[r][c]; if (p) pieces.push({ ...p, r, c }) }
   const lastMove = at > 0 ? rep?.decoded[at - 1] : undefined
   const last = lastMove && { from: lastMove.from, to: lastMove.path[lastMove.path.length - 1] }
+  // A man that just became a king gets a golden burst.
+  const promoted = lastMove && last && rep && board[last.to[0]][last.to[1]]?.king && !rep.boards[at - 1][lastMove.from[0]][lastMove.from[1]]?.king ? last.to : null
   const res = showResult ? resultText(setup, winner, online) : null
-  const status = over ? (online?.resigned ? `${setup.players.find((p) => p.memberId === online.resigned)?.name ?? ''} ויתר/ה` : draw ? 'תיקו' : `${setup.players[winner!].name} ניצח/ה! 🎉`)
-    : humanTurn ? (mustJump ? '⚠️ חובה לאכול!' : sel ? 'לאן? בחר/י משבצת מסומנת' : online ? 'התור שלך – בחר/י כלי' : `${current.name}, בחר/י כלי`)
-    : online && caughtUp ? <span className="thinking">מחכים ל{current.name}</span> : ''
+  const flip = online?.me === 1
+  // Who sits at the bottom (their pieces at the bottom of the board) and who at the top.
+  const bottom: 0 | 1 = online ? online.me : 0
+  const top: 0 | 1 = bottom === 0 ? 1 : 0
+  const sideOf = (i: 0 | 1): Side => (i === 0 ? 1 : -1)
+
+  const pill = over
+    ? { cls: 'bg-white text-slate-900', text: online?.resigned ? `🏳️ ${setup.players.find((p) => p.memberId === online.resigned)?.name ?? ''} ויתר/ה` : draw ? '🤝 תיקו' : `🏆 ${setup.players[winner!].name} ניצח/ה!` }
+    : humanTurn && mustJump ? { cls: 'bg-amber-400 text-slate-900 animate-pulse', text: '⚠️ חובה לאכול!' }
+    : humanTurn ? { cls: 'bg-emerald-400 text-slate-900', text: sel ? '👆 לאן? בחר/י משבצת מסומנת' : online || setup.mode === 'ai' ? '⭐ התור שלך – בחר/י כלי' : `⭐ ${current.name}, התור שלך` }
+    : current.ai ? { cls: 'bg-white/15 text-white', text: <span className="thinking">🤖 המחשב חושב</span> }
+    : online ? { cls: 'bg-white/15 text-white', text: <span className="thinking">⏳ מחכים ל{current.name}</span> }
+    : { cls: 'bg-white/15 text-white', text: '…' }
+
+  /** A player's seat: who, whose turn, and the pieces they captured (the opponent's, stacked). */
+  const Seat = ({ i }: { i: 0 | 1 }) => {
+    const p = setup.players[i]
+    const on = !over && turn === i
+    const taken = 12 - count(board, sideOf(i === 0 ? 1 : 0))
+    return (
+      <div className={`rounded-2xl px-3 py-2 flex items-center gap-2.5 border transition-all duration-300 ${on ? 'bg-white/15 border-amber-300/60 shadow-[0_0_24px_rgba(251,191,36,.3)]' : 'bg-black/15 border-white/10'}`}>
+        <span className={`text-2xl w-10 h-10 rounded-full flex items-center justify-center ${on ? 'bg-amber-300/25 ring-2 ring-amber-300' : 'bg-white/10'}`}>{p.emoji}</span>
+        <div className="min-w-0 flex-1">
+          <div className="font-bold text-sm truncate flex items-center gap-1.5"><Piece side={sideOf(i)} className="w-3.5 h-3.5" />{p.name}{online?.me === i ? ' (את/ה)' : ''}</div>
+          <div className="text-[11px] text-white/60">{p.ai ? `רמה ${levelLabel(p.ai)}` : on ? 'התור עכשיו' : '\u00a0'}</div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0" title="כלים שנאכלו">
+          <div className="flex -space-x-2.5">
+            {Array.from({ length: Math.min(taken, 6) }, (_, k) => <Piece key={k} side={sideOf(i === 0 ? 1 : 0)} className="w-5 h-5" />)}
+          </div>
+          {taken > 0 && <span className="text-xs font-bold text-white/80">×{taken}</span>}
+        </div>
+      </div>
+    )
+  }
 
   return (
-    <GameFrame title="⚪ דמקה 🔴" onBack={onBack} actions={online
+    <GameFrame title="דמקה" felt onBack={onBack} actions={online
       ? <IconBtn label="לוותר" onClick={online.leave} disabled={over}>🏳️</IconBtn>
       : <>
         <IconBtn label="ביטול מהלך" onClick={undo} disabled={!localMoves.length || thinking || !!anim || over}>↩️</IconBtn>
         <IconBtn label="משחק חדש" onClick={onAgain}>🔁</IconBtn>
       </>}>
-      <PlayersBar players={setup.players} turn={turn} thinking={thinking} over={over} me={online?.me}
-        tokens={[<span key={1} className="text-xs font-bold flex items-center gap-1"><Man side={1} />{count(board, 1)}</span>, <span key={2} className="text-xs font-bold flex items-center gap-1"><Man side={-1} />{count(board, -1)}</span>]} />
-      <div className={`text-center text-sm h-6 mb-2 ${mustJump && humanTurn ? 'text-amber-300 font-bold' : 'text-white/80'}`}>{status}</div>
+      <div className="flex-1 flex flex-col justify-center gap-3 max-w-md w-full mx-auto">
+        <Seat i={top} />
 
-      {/* The second player on a shared phone / the dark side online sees the board turned around. */}
-      <div dir="ltr" className="checkers-frame mx-auto w-full max-w-md rounded-[1.4rem] p-[3.5%] select-none">
-        <div className={`relative aspect-square rounded-lg overflow-hidden shadow-[inset_0_0_0_2px_rgba(0,0,0,.35)] ${online?.me === 1 ? 'rotate-180' : ''}`}>
-          <div className="absolute inset-0 grid grid-cols-8 grid-rows-8">
-            {Array.from({ length: N * N }, (_, i) => {
-              const r = Math.floor(i / N), c = i % N
-              const dark = (r + c) % 2 === 1
-              const isTarget = targets.find((m) => sameSq(m.path[m.path.length - 1], [r, c]))
-              const isLast = last && (sameSq(last.from, [r, c]) || sameSq(last.to, [r, c]))
+        {/* The board. The second player online sees it turned around (their pieces at the bottom). */}
+        <div dir="ltr" className="checkers-frame relative w-full rounded-[1.6rem] p-[4.5%] select-none">
+          {['top-2 left-2', 'top-2 right-2', 'bottom-2 left-2', 'bottom-2 right-2'].map((p) => <span key={p} className={`brass absolute ${p}`} />)}
+          <div className={`relative aspect-square rounded-md overflow-hidden board-inset ${flip ? 'rotate-180' : ''}`}>
+            <div className="absolute inset-0 grid grid-cols-8 grid-rows-8">
+              {Array.from({ length: N * N }, (_, i) => {
+                const r = Math.floor(i / N), c = i % N
+                const dark = (r + c) % 2 === 1
+                const isTarget = targets.find((m) => sameSq(m.path[m.path.length - 1], [r, c]))
+                const isLast = last && (sameSq(last.from, [r, c]) || sameSq(last.to, [r, c]))
+                return (
+                  <button key={i} onClick={() => tap(r, c)} disabled={!dark} aria-label={`${r + 1},${c + 1}`}
+                    className={`relative ${dark ? 'sq-dark' : 'sq-light'} ${isLast ? 'sq-last' : ''}`}>
+                    {isTarget && <span className={`absolute inset-[16%] rounded-full ${isTarget.captured.length ? 'target-capture' : 'target-move'}`} />}
+                  </button>
+                )
+              })}
+            </div>
+            {promoted && <span key={`promo-${at}`} className="promo-burst absolute pointer-events-none" style={{ width: '12.5%', height: '12.5%', left: `${promoted[1] * 12.5}%`, top: `${promoted[0] * 12.5}%` }} />}
+            {pieces.map((p) => {
+              const moving = anim?.id === p.id
+              const pos = moving ? anim : p
+              const selected = sel && sameSq(sel, [p.r, p.c])
+              const canMove = movable.has(`${p.r},${p.c}`)
               return (
-                <button key={i} onClick={() => tap(r, c)} disabled={!dark} aria-label={`${r + 1},${c + 1}`}
-                  className={`relative ${dark ? 'sq-dark' : 'sq-light'} ${isLast ? 'sq-last' : ''}`}>
-                  {isTarget && <span className={`absolute inset-[30%] rounded-full ${isTarget.captured.length ? 'bg-rose-400/90 ring-4 ring-rose-300/50' : 'bg-emerald-300/80'} animate-pulse`} />}
-                </button>
+                <div key={p.id} className="absolute pointer-events-none" style={{
+                  width: '12.5%', height: '12.5%', left: `${pos.c * 12.5}%`, top: `${pos.r * 12.5}%`,
+                  transition: `left ${STEP_MS}ms ease-in-out, top ${STEP_MS}ms ease-in-out, opacity 180ms, transform 180ms`,
+                  opacity: fading.has(p.id) ? 0 : 1, transform: fading.has(p.id) ? 'scale(.3) rotate(25deg)' : 'none', zIndex: moving ? 5 : 1,
+                }}>
+                  <Piece side={p.side} king={p.king} abs className={`inset-[8%] transition-transform duration-200 ${moving ? 'scale-[1.18] pc-lift' : selected ? 'scale-110 pc-sel' : canMove && !sel ? 'pc-can' : ''} ${flip ? 'rotate-180' : ''}`} />
+                </div>
               )
             })}
+            <div className="absolute inset-0 pointer-events-none board-light" />
           </div>
-          {pieces.map((p) => {
-            const pos = anim?.id === p.id ? anim : p
-            const selected = sel && sameSq(sel, [p.r, p.c])
-            const canMove = movable.has(`${p.r},${p.c}`)
-            return (
-              <div key={p.id} className="absolute pointer-events-none" style={{
-                width: '12.5%', height: '12.5%', left: `${pos.c * 12.5}%`, top: `${pos.r * 12.5}%`,
-                transition: `left ${STEP_MS}ms ease-in-out, top ${STEP_MS}ms ease-in-out, opacity 180ms, transform 180ms`,
-                opacity: fading.has(p.id) ? 0 : 1, transform: fading.has(p.id) ? 'scale(.4)' : 'none', zIndex: anim?.id === p.id ? 5 : 1,
-              }}>
-                <Piece side={p.side} king={p.king} abs className={`inset-[9%] transition-transform duration-200 ${selected ? 'scale-110 pc-sel' : canMove && !sel ? 'pc-can' : ''} ${online?.me === 1 ? 'rotate-180' : ''}`} />
-              </div>
-            )
-          })}
         </div>
-      </div>
 
-      <div className="text-center text-xs text-white/50 mt-3">
-        {rules.mustCapture ? 'חובת אכילה' : 'אכילה לא חובה'} · {rules.flyingKings ? 'מלך עף' : 'מלך צעד אחד'} · {rules.menCaptureBack ? 'המשך אכילה אחורה' : 'אכילה רק קדימה'}
+        <div className="flex justify-center"><div className={`rounded-full px-4 py-1.5 text-sm font-bold shadow-lg ${pill.cls}`}>{pill.text}</div></div>
+        <Seat i={bottom} />
+        <div className="text-center text-[11px] text-white/45">
+          {rules.mustCapture ? 'חובת אכילה' : 'אכילה לא חובה'} · {rules.flyingKings ? 'מלך עף' : 'מלך צעד אחד'} · {rules.menCaptureBack ? 'המשך אכילה אחורה' : 'אכילה רק קדימה'}
+        </div>
       </div>
       {res && <ResultCard {...res} onAgain={online ? undefined : onAgain} onBack={onBack} />}
     </GameFrame>
