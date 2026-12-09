@@ -9,14 +9,6 @@ export function Disc({ p, size = 'w-6 h-6' }: { p: 1 | 2; size?: string }) {
   return <span className={`${size} inline-block rounded-full ${p === 1 ? 'disc-red' : 'disc-yellow'}`} />
 }
 
-export function FourRowArt() {
-  const cells = [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 1, 2, 0, 0, 1, 1, 2, 1, 2, 0, 2, 1, 1, 2, 1, 2, 1]
-  return (
-    <div dir="ltr" className="w-full h-full bg-gradient-to-br from-blue-500 to-blue-800 p-1.5 grid grid-cols-7 gap-[2px]">
-      {cells.map((v, i) => <span key={i} className={`rounded-full aspect-square ${v === 1 ? 'disc-red' : v === 2 ? 'disc-yellow' : 'bg-blue-950/60'}`} />)}
-    </div>
-  )
-}
 
 export function FourRowGame({ setup, onBack, onAgain, online }: { setup: Setup; onBack: () => void; onAgain: () => void; online?: Online }) {
   const [localMoves, setLocalMoves] = useState<number[]>([])

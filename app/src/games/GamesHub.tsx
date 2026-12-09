@@ -4,8 +4,9 @@ import { clockNow } from '../lib/clock'
 import type { Match, Member } from '../types'
 import { GAME_TITLE, myIndex, turnOf } from './matches'
 import { DEFAULT_RULES, type Rules } from './checkers'
-import { CheckersArt, CheckersGame } from './CheckersGame'
-import { FourRowArt, FourRowGame } from './FourRowGame'
+import { CheckersGame } from './CheckersGame'
+import { CheckersArt, FourRowArt } from './art'
+import { FourRowGame } from './FourRowGame'
 import { LEVELS, SetupSheet, asPlayer, readStats, type Online, type Player, type Setup } from './shell'
 
 /** 🎮 The games room: games for the whole family – against each other on one phone, or against the computer. */
@@ -101,7 +102,7 @@ export function GamesHub({ member, onClose }: { member: Member; onClose: () => v
             return (
               <button key={g.id} onClick={() => setPicking(g.id)}
                 className={`rounded-3xl p-3 flex items-center gap-4 text-right bg-gradient-to-l ${g.tint} border border-white/15 backdrop-blur shadow-xl active:scale-[.99] transition`}>
-                <div className="w-24 h-24 rounded-2xl overflow-hidden shrink-0 shadow-lg ring-1 ring-white/20">{g.art()}</div>
+                <div className="w-28 h-28 rounded-2xl overflow-hidden shrink-0 shadow-lg ring-1 ring-white/20">{g.art()}</div>
                 <div className="flex-1 min-w-0">
                   <div className="text-xl font-extrabold">{g.title}</div>
                   <div className="text-sm text-white/75 leading-snug">{g.blurb}</div>
@@ -131,7 +132,7 @@ export function GamesHub({ member, onClose }: { member: Member; onClose: () => v
             <details className="mb-5">
               <summary className="text-sm text-white/70 cursor-pointer mb-2">⚙️ חוקי המשחק</summary>
               {toggle('mustCapture', 'חובת אכילה', 'אם אפשר לאכול – חייבים')}
-              {toggle('menCaptureBack', 'אכילה גם אחורה', 'חייל רגיל יכול לאכול גם לאחור')}
+              {toggle('menCaptureBack', 'המשך אכילה אחורה', 'חייל מתחיל לאכול רק קדימה; אחרי אכילה אפשר להמשיך גם אחורה')}
               {toggle('flyingKings', 'מלך עף', 'מלך זז כמה משבצות שרוצה באלכסון')}
             </details>
           ) : undefined} />

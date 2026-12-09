@@ -8,31 +8,35 @@ import { GameFrame, IconBtn, PlayersBar, ResultCard, recordResult, resultText, t
  * one move at a time with an animation – my move, the computer's, or the one that just came from the other phone.
  */
 
-export function Man({ side, king, size = 'w-6 h-6' }: { side: Side; king?: boolean; size?: string }) {
+/** A gold crown inlay for the king. */
+function Crown() {
   return (
-    <span className={`${size} inline-flex items-center justify-center rounded-full ${side === 1 ? 'man-light' : 'man-dark'}`}>
-      {king && <span className="king-crown">♛</span>}
+    <svg viewBox="0 0 24 24" className="w-[46%] h-[46%] drop-shadow-[0_1px_0_rgba(0,0,0,.45)]" aria-hidden>
+      <defs>
+        <linearGradient id="crown-gold" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff3b0" /><stop offset=".45" stopColor="#f5c542" /><stop offset="1" stopColor="#b7791f" />
+        </linearGradient>
+      </defs>
+      <path d="M3 8.5 7.5 12 12 5l4.5 7L21 8.5 19 18H5L3 8.5Z" fill="url(#crown-gold)" stroke="#7c4a03" strokeWidth=".8" strokeLinejoin="round" />
+      <rect x="5" y="18.6" width="14" height="2.4" rx="1" fill="url(#crown-gold)" stroke="#7c4a03" strokeWidth=".6" />
+      <circle cx="12" cy="4.6" r="1.3" fill="#fff3b0" /><circle cx="3" cy="8.2" r="1.1" fill="#fff3b0" /><circle cx="21" cy="8.2" r="1.1" fill="#fff3b0" />
+    </svg>
+  )
+}
+
+/** One checker: a turned disc with grooves, gloss and a visible edge. A king is two discs stacked, with a gold crown on top. */
+export function Piece({ side, king, className = '', abs }: { side: Side; king?: boolean; className?: string; abs?: boolean }) {
+  const disc = `pc ${side === 1 ? 'pc-light' : 'pc-dark'}`
+  return (
+    <span className={`${abs ? 'absolute' : 'relative'} inline-block ${className}`}>
+      {king && <span className={`${disc} absolute inset-0 translate-y-[10%]`} />}
+      <span className={`${disc} absolute inset-0 flex items-center justify-center ${king ? '-translate-y-[10%]' : ''}`}>{king && <Crown />}</span>
     </span>
   )
 }
 
-export function CheckersArt() {
-  return (
-    <div dir="ltr" className="w-full h-full grid grid-cols-4 grid-rows-4 checkers-frame p-1">
-      {Array.from({ length: 16 }, (_, i) => {
-        const r = Math.floor(i / 4), c = i % 4
-        const dark = (r + c) % 2 === 1
-        return (
-          <span key={i} className={`flex items-center justify-center ${dark ? 'sq-dark' : 'sq-light'}`}>
-            {dark && r === 0 && <span className="w-[75%] aspect-square rounded-full man-dark" />}
-            {dark && r === 3 && <span className="w-[75%] aspect-square rounded-full man-light" />}
-            {dark && r === 2 && c === 1 && <span className="w-[75%] aspect-square rounded-full man-light flex items-center justify-center"><span className="king-crown text-[8px]">♛</span></span>}
-          </span>
-        )
-      })}
-    </div>
-  )
-}
+export const Man = ({ side, king, size = 'w-6 h-6' }: { side: Side; king?: boolean; size?: string }) => <Piece side={side} king={king} className={size} />
+
 
 const STEP_MS = 230
 const sameSq = (a: [number, number], b: [number, number]) => a[0] === b[0] && a[1] === b[1]
@@ -180,10 +184,7 @@ export function CheckersGame({ setup, rules: localRules, onBack, onAgain, online
                 transition: `left ${STEP_MS}ms ease-in-out, top ${STEP_MS}ms ease-in-out, opacity 180ms, transform 180ms`,
                 opacity: fading.has(p.id) ? 0 : 1, transform: fading.has(p.id) ? 'scale(.4)' : 'none', zIndex: anim?.id === p.id ? 5 : 1,
               }}>
-                <div className={`absolute inset-[9%] rounded-full flex items-center justify-center transition-transform duration-200 ${p.side === 1 ? 'man-light' : 'man-dark'}
-                  ${selected ? 'scale-110 man-selected' : canMove && !sel ? 'man-can' : ''} ${online?.me === 1 ? 'rotate-180' : ''}`}>
-                  {p.king && <span className="king-crown">♛</span>}
-                </div>
+                <Piece side={p.side} king={p.king} abs className={`inset-[9%] transition-transform duration-200 ${selected ? 'scale-110 pc-sel' : canMove && !sel ? 'pc-can' : ''} ${online?.me === 1 ? 'rotate-180' : ''}`} />
               </div>
             )
           })}
@@ -191,7 +192,7 @@ export function CheckersGame({ setup, rules: localRules, onBack, onAgain, online
       </div>
 
       <div className="text-center text-xs text-white/50 mt-3">
-        {rules.mustCapture ? 'חובת אכילה' : 'אכילה לא חובה'} · {rules.flyingKings ? 'מלך עף' : 'מלך צעד אחד'} · {rules.menCaptureBack ? 'אכילה גם אחורה' : 'אכילה רק קדימה'}
+        {rules.mustCapture ? 'חובת אכילה' : 'אכילה לא חובה'} · {rules.flyingKings ? 'מלך עף' : 'מלך צעד אחד'} · {rules.menCaptureBack ? 'המשך אכילה אחורה' : 'אכילה רק קדימה'}
       </div>
       {res && <ResultCard {...res} onAgain={online ? undefined : onAgain} onBack={onBack} />}
     </GameFrame>

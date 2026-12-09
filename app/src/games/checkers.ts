@@ -1,6 +1,7 @@
 /**
  * ⚪⚫ Checkers (דמקה) on 8×8, as commonly played in Israel:
- * men move one step diagonally forward and capture forward and backward, captures are mandatory,
+ * men move one step diagonally forward and capture forward – backward only to continue a jump sequence that started forward –
+ * captures are mandatory,
  * a jump sequence continues while possible, a man that ends on the far row becomes a king,
  * and kings "fly" (move and capture along a whole diagonal). Each rule can be switched off.
  * Pure logic + a computer player (alpha-beta, iterative deepening, limited by time).
@@ -40,7 +41,8 @@ function captures(b: Board, r: number, c: number, rules: Rules): Move[] {
   const walk = (cr: number, cc: number, path: Sq[], taken: Sq[]) => {
     let extended = false
     for (const [dr, dc] of DIAG) {
-      if (!p.king && !rules.menCaptureBack && dr !== forward(p.side)) continue
+      // A man starts capturing forward; backward only to continue a sequence (and only with that rule on).
+      if (!p.king && dr !== forward(p.side) && (!taken.length || !rules.menCaptureBack)) continue
       const long = p.king && rules.flyingKings
       // Find the first piece along this diagonal (adjacent only for men / short kings).
       let er = cr + dr, ec = cc + dc
