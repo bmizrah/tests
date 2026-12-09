@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { Avatar, BottomNav, Empty, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
+import { Avatar, BottomNav, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
 import { RemindersBoard } from '../components/Reminders'
-import { HE_DAY_LETTERS, children, daysLabel, homeworkFinished, overdueHomework, rotationOwner, weekPotential, weekStart } from '../lib/game'
+import { HE_DAY_LETTERS, children, daysLabel, homeworkFinished, overdueHomework, rotationOwner, weekStart } from '../lib/game'
 import { useStore } from '../store'
 import type { Member, Task, TaskKind } from '../types'
 import { Announcements, Family, KudosInbox } from './Family'
@@ -14,6 +14,7 @@ import { IconPicker } from '../components/IconPicker'
 import { Schedule } from './Schedule'
 import { LIBRARY, LIBRARY_CATS, sameTitle, type LibraryItem } from '../taskLibrary'
 import { RewardsManager } from './Rewards'
+import { KidBoard, TaskGrid } from './TaskBoard'
 
 type TabId = 'approve' | 'tasks' | 'week' | 'wallets' | 'groceries' | 'family'
 
@@ -136,7 +137,13 @@ function Tasks({ member }: { member: Member }) {
   const [confirmDel, setConfirmDel] = useState<string | null>(null)
   const hiddenCount = active.filter((t) => t.hidden).length
   // Homework whose date passed and that wasn't marked done.
-  const [view, setView] = useState<string>('all')
+  type Mode = 'kid' | 'grid' | 'type' | 'library'
+  const [mode, setModeState] = useState<Mode>(() => {
+    const m = localStorage.getItem('tasks-mode')
+    return m === 'grid' || m === 'type' || m === 'library' ? m : 'kid'
+  })
+  const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem('tasks-mode', m) } catch { /* ignore */ } }
+  const view = mode === 'type' ? 'all' : mode
   const [collapsed, setCollapsed] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem('tasks-collapsed') ?? '[]')) } catch { return new Set() }
   })
@@ -164,7 +171,6 @@ function Tasks({ member }: { member: Member }) {
   }, [active])
   const groupKey = (g: Task[]) => g.map((t) => t.id).sort().join(',')
   const openSimilar = similar.filter((g) => !similarOk.includes(groupKey(g)))
-  const potentials = useMemo(() => new Map(kids.map((k) => [k.id, weekPotential(state, k)])), [state, kids])
 
   const overdue = overdueHomework(state)
   const lateDays = new Map(overdue.map((o) => [o.task.id, o.days]))
@@ -182,15 +188,14 @@ function Tasks({ member }: { member: Member }) {
         <button onClick={() => { setTemplate(undefined); setEditing('new') }} className={btnPrimary}>+ משימה חדשה</button>
         <button onClick={addPack} className={btnGhost}>✨ משימות לפי גיל</button>
       </div>
-      {view !== 'library' && <RemindersBoard member={member} kidId={view === 'all' ? undefined : view} />}
-      <div className="flex gap-2 overflow-x-auto mb-4 pb-1">
-        <button onClick={() => setView('all')} className={`shrink-0 rounded-full border px-3 py-1.5 text-sm ${view === 'all' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-200'}`}>כל המשימות</button>
-        {kids.map((k) => (
-          <button key={k.id} onClick={() => setView(k.id)} className={`shrink-0 rounded-full border px-3 py-1.5 text-sm ${view === k.id ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white border-slate-200'}`}>
-            {k.name} · 🪙 {potentials.get(k.id)?.total ?? 0}
+      {(mode === 'grid' || mode === 'type') && <RemindersBoard member={member} />}
+      <div className="grid grid-cols-4 gap-1 bg-white border border-slate-200 rounded-2xl p-1 mb-4">
+        {([['kid', '👧', 'לפי ילד'], ['grid', '📊', 'כל הילדים'], ['type', '🗂️', 'לפי סוג'], ['library', '📚', 'רעיונות']] as const).map(([id, icon, label]) => (
+          <button key={id} onClick={() => setMode(id)}
+            className={`rounded-xl py-1.5 flex flex-col items-center text-xs font-semibold ${mode === id ? 'bg-slate-900 text-white' : 'text-slate-600'}`}>
+            <span className="text-base leading-5">{icon}</span>{label}
           </button>
         ))}
-        <button onClick={() => setView('library')} className={`shrink-0 rounded-full border px-3 py-1.5 text-sm ${view === 'library' ? 'bg-amber-500 text-white border-amber-500' : 'bg-white border-slate-200'}`}>📚 מאגר רעיונות</button>
       </div>
       {view === 'all' && openSimilar.map((g) => (
         <div key={groupKey(g)} className="bg-amber-50 border border-amber-200 rounded-2xl p-3 mb-4 flex items-center gap-3">
@@ -211,8 +216,9 @@ function Tasks({ member }: { member: Member }) {
         if (existing) setEditing(existing)
         else { setTemplate(fromLibrary(item, kids)); setEditing('new') }
       }} />}
-      {view !== 'all' && view !== 'library' && <KidWeek memberId={view} onEdit={setEditing} />}
-      {view === 'all' && overdue.length > 0 && (
+      {mode === 'kid' && <KidBoard member={member} onEdit={setEditing} onSwap={setSwapping} onNew={(tpl) => { setTemplate(tpl); setEditing('new') }} />}
+      {mode === 'grid' && <TaskGrid onEdit={setEditing} onSwap={setSwapping} />}
+      {mode !== 'library' && overdue.length > 0 && (
         <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 mb-4">
           <div className="text-sm text-rose-900 mb-2">⏰ {overdue.length === 1 ? 'משימת לימודים אחת שעבר לה התאריך ולא סומנה כגמורה.' : `${overdue.length} משימות לימודים שעבר להן התאריך ולא סומנו כגמורות.`}</div>
           <div className="flex gap-2">
@@ -288,7 +294,6 @@ function Tasks({ member }: { member: Member }) {
   )
 }
 
-/** One child's week: what they have to do and what it's worth. */
 const FOR_LABEL = { kid: 'לקטנים', teen: 'לגדולים', all: 'לכולם' } as const
 
 /** 📚 Ready-made ideas. Items already in use are marked, so nothing gets added twice. */
@@ -337,53 +342,6 @@ function Library({ onPick }: { onPick: (item: LibraryItem) => void }) {
           </div>
         </Section>
       ))}
-    </>
-  )
-}
-
-function KidWeek({ memberId, onEdit }: { memberId: string; onEdit: (t: Task) => void }) {
-  const { state } = useStore()
-  const kid = state.members.find((m) => m.id === memberId)
-  if (!kid) return null
-  const { total, items } = weekPotential(state, kid)
-  const open = state.tasks.filter((t) => t.active && !t.hidden && t.kind === 'bounty' && (t.assignees.length === 0 || t.assignees.includes(kid.id)))
-  const hw = state.tasks.filter((t) => t.active && t.kind === 'homework' && t.assignees.includes(kid.id) && !homeworkFinished(state, t))
-  const sections: [string, typeof items][] = [
-    ['שגרה', items.filter((i) => i.task.kind === 'routine')],
-    ['תורנויות השבוע', items.filter((i) => i.task.kind === 'rotation')],
-    ['משימות חד-פעמיות', items.filter((i) => i.task.kind === 'oneoff')],
-  ]
-  const row = (t: Task, right: string, sub: string) => (
-    <button key={t.id} onClick={() => onEdit(t)} className="w-full bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-3 text-right">
-      <span className="text-2xl">{t.icon}</span>
-      <span className="flex-1 min-w-0"><span className="block font-semibold">{t.title}</span><span className="block text-xs text-slate-500">{sub}</span></span>
-      <span className="text-sm font-semibold text-amber-700 shrink-0">{right}</span>
-    </button>
-  )
-  const freq = (t: Task, times: number) => (t.recurrence === 'daily' ? (daysLabel(t) ? `${daysLabel(t)} (${times} פעמים)` : 'כל יום') : t.recurrence === 'weekly' ? `פעם בשבוע${daysLabel(t) ? ` · ${daysLabel(t)}` : ''}` : 'פעם אחת')
-  return (
-    <>
-      <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3 mb-5 text-amber-950">
-        <div className="text-sm">השבוע {kid.name} יכול/ה להרוויח עד</div>
-        <div className="text-2xl font-extrabold">🪙 {total} {state.settings.currencyName}</div>
-        <div className="text-xs text-amber-800">ממשימות קבועות. משימה יומית נספרת לפי מספר הימים (למשל 15 × 7 = 105). משימות פתוחות ולימודים – בנוסף.</div>
-      </div>
-      {sections.map(([title, list]) => list.length > 0 && (
-        <Section key={title} title={title} aside={`🪙 ${list.reduce((s, i) => s + i.perWeek, 0)}`}>
-          <div className="grid gap-2">{list.map((i) => row(i.task, i.times > 1 ? `${i.perWeek / i.times} × ${i.times} = ${i.perWeek}` : `${i.perWeek}`, freq(i.task, i.times)))}</div>
-        </Section>
-      ))}
-      {open.length > 0 && (
-        <Section title="🎯 משימות פתוחות שאפשר לקחת">
-          <div className="grid gap-2">{open.map((t) => row(t, `+${t.pointsFor?.[kid.id] ?? t.points}`, 'הראשון שלוקח – זוכה'))}</div>
-        </Section>
-      )}
-      {hw.length > 0 && (
-        <Section title="📚 לימודים">
-          <div className="grid gap-2">{hw.map((t) => row(t, `+${t.points}`, t.dueDate ? `עד ${t.dueDate.slice(8, 10)}/${t.dueDate.slice(5, 7)}` : ''))}</div>
-        </Section>
-      )}
-      {!items.length && !open.length && !hw.length && <Empty>אין משימות ל{kid.name} השבוע</Empty>}
     </>
   )
 }
