@@ -316,10 +316,17 @@ export function TaskGrid({ onEdit, onSwap }: { onEdit: (t: Task) => void; onSwap
   const { state } = useStore()
   const kids = children(state)
   const toggle = useToggleKid()
-  const update = useUpdateTask()
   const n = Math.max(kids.length, 1)
-  const weekly = useMemo(() => upcomingOwners(state, n, 7), [state, n])
-  const daily = useMemo(() => upcomingOwners(state, n, 1), [state, n])
+  // Far enough ahead that every child in a rotation shows up (the balancing can skip a child for a while).
+  const weekly = useMemo(() => upcomingOwners(state, n * 4, 7), [state, n])
+  const daily = useMemo(() => upcomingOwners(state, n * 4, 1), [state, n])
+  /** The order the children get their turns, starting now: ★ first, then 2, 3… */
+  const turnOrder = (t: Task) => {
+    const seq: string[] = []
+    for (const m of rotatesDaily(t) ? daily : weekly) { const id = m.get(t.id); if (id && !seq.includes(id)) seq.push(id) }
+    for (const id of t.assignees) if (!seq.includes(id)) seq.push(id)
+    return seq
+  }
   const [acting, setActing] = useState<Task | null>(null)
   const pots = useMemo(() => new Map(kids.map((k) => [k.id, weekPotential(state, k).total])), [state, kids])
   const cols = `minmax(0, 1fr) repeat(${kids.length}, 2.75rem)`
@@ -329,16 +336,15 @@ export function TaskGrid({ onEdit, onSwap }: { onEdit: (t: Task) => void; onSwap
     const open = t.kind === 'bounty' && !t.assignees.length
     const idx = t.assignees.indexOf(k.id)
     const on = open || idx >= 0
-    const weeks = rotatesDaily(t) ? daily : weekly
-    const owner = t.kind === 'rotation' && weeks[0].get(t.id) === k.id
-    const next = t.kind === 'rotation' && idx >= 0 ? weeks.findIndex((m) => m.get(t.id) === k.id) : -1
-    const label = t.kind === 'rotation' && idx >= 0 ? (owner ? '★' : next > 0 ? String(next + 1) : '•') : on ? '✓' : ''
+    const owner = t.kind === 'rotation' && !t.hidden && (rotatesDaily(t) ? daily : weekly)[0].get(t.id) === k.id
+    const rank = t.kind === 'rotation' && idx >= 0 ? turnOrder(t).indexOf(k.id) : -1
+    const label = t.kind === 'rotation' && idx >= 0 ? (owner ? '★' : String(rank + 1)) : on ? '✓' : ''
     const cls = owner ? 'bg-violet-600 text-white border-violet-600'
       : on ? (open ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-indigo-100 text-indigo-800 border-indigo-300')
       : 'bg-white text-slate-300 border-slate-200 border-dashed'
     return (
       <button key={k.id} aria-label={`${t.title} – ${k.name}`}
-        onClick={() => (t.kind === 'rotation' && idx >= 0 ? update(t, { weekOwner: { ...keptWeeks(t), [turnKey(t)]: k.id } }) : toggle(t, k.id))}
+        onClick={() => (t.kind === 'rotation' ? setActing(t) : toggle(t, k.id))}
         className={`h-10 rounded-xl border text-sm font-bold active:scale-95 ${cls}`}>{label}</button>
     )
   }
@@ -347,8 +353,8 @@ export function TaskGrid({ onEdit, onSwap }: { onEdit: (t: Task) => void; onSwap
     <>
       <div className="rounded-2xl bg-white border border-slate-200 p-3 mb-4 text-xs text-slate-600 leading-relaxed">
         <b>שגרה / חד-פעמית / פתוחה:</b> לחיצה על משבצת מוסיפה או מורידה ילד (<b className="text-indigo-700">✓</b> = שלו/שלה, <span className="text-emerald-700">✓ ירוק</span> = פתוחה לכולם).<br />
-        <b>תורנות:</b> <b className="text-violet-700">★</b> = התור עכשיו, <b>2</b> = התור הבא, <b>3</b> = אחריו. <b>☀️</b> = מתחלפת כל יום (★ = היום, 2 = מחר), <b>📅</b> = מתחלפת כל שבוע. לחיצה על ילד = התור עובר אליו עכשיו (רק המשימה הזאת משתנה).
-        לבחור סדר חדש – לחיצה על שם המשימה.
+        <b>תורנות:</b> <b className="text-violet-700">★</b> = התור עכשיו, <b>2</b> = התור הבא, <b>3</b> = אחריו. <b>☀️</b> = מתחלפת כל יום, <b>📅</b> = מתחלפת כל שבוע.
+        לחיצה על שורה של תורנות פותחת את הסבב: מי עושה עכשיו, ובחירת סדר חדש.
       </div>
       <div className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur py-2 grid gap-1.5 items-end" style={{ gridTemplateColumns: cols }}>
         <span />
