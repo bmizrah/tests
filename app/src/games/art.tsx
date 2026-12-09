@@ -91,3 +91,102 @@ export function FourRowArt() {
     </svg>
   )
 }
+
+export function TttArt() {
+  const X = (x: number, y: number) => <path d={`M${x - 8} ${y - 8} L${x + 8} ${y + 8} M${x + 8} ${y - 8} L${x - 8} ${y + 8}`} stroke="url(#art-tx)" strokeWidth="6" strokeLinecap="round" />
+  const O = (x: number, y: number) => <circle cx={x} cy={y} r="9" stroke="url(#art-to)" strokeWidth="6" fill="none" />
+  const c = [30, 60, 90]
+  return (
+    <svg viewBox="0 0 120 120" className="w-full h-full block" aria-hidden>
+      <defs>
+        <linearGradient id="art-bg-t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#c4b5fd" /><stop offset="1" stopColor="#6d28d9" /></linearGradient>
+        <linearGradient id="art-tx" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#bae6fd" /><stop offset="1" stopColor="#2563eb" /></linearGradient>
+        <linearGradient id="art-to" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fbcfe8" /><stop offset="1" stopColor="#db2777" /></linearGradient>
+      </defs>
+      <rect width="120" height="120" fill="url(#art-bg-t)" />
+      <circle cx="100" cy="20" r="28" fill="rgba(255,255,255,.18)" />
+      <rect x="14" y="14" width="92" height="92" rx="16" fill="rgba(255,255,255,.14)" stroke="rgba(255,255,255,.3)" />
+      {[45, 75].map((v) => <g key={v}><rect x={v - 1.5} y="20" width="3" height="80" rx="1.5" fill="rgba(255,255,255,.55)" /><rect x="20" y={v - 1.5} width="80" height="3" rx="1.5" fill="rgba(255,255,255,.55)" /></g>)}
+      {X(c[0], c[0])}{O(c[1], c[0])}{X(c[1], c[1])}{O(c[2], c[1])}{X(c[2], c[2])}{O(c[0], c[2])}
+      <line x1="24" y1="24" x2="96" y2="96" stroke="#fde047" strokeWidth="3.5" strokeLinecap="round" opacity=".9" />
+    </svg>
+  )
+}
+
+export function ReversiArt() {
+  const cells: [number, number, 1 | 2][] = [[1, 1, 1], [1, 2, 2], [2, 1, 2], [2, 2, 1], [0, 2, 1], [3, 1, 2], [1, 3, 1], [2, 0, 2], [0, 1, 2]]
+  return (
+    <svg viewBox="0 0 120 120" className="w-full h-full block" aria-hidden>
+      <defs>
+        <linearGradient id="art-bg-r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#86efac" /><stop offset="1" stopColor="#15803d" /></linearGradient>
+        <radialGradient id="art-felt" cx=".4" cy=".3" r=".9"><stop offset="0" stopColor="#22a06b" /><stop offset="1" stopColor="#0b5c3a" /></radialGradient>
+        <radialGradient id="art-rd" cx=".35" cy=".3" r=".8"><stop offset="0" stopColor="#6b7280" /><stop offset=".4" stopColor="#27272a" /><stop offset="1" stopColor="#09090b" /></radialGradient>
+        <radialGradient id="art-rl" cx=".35" cy=".3" r=".8"><stop offset="0" stopColor="#fff" /><stop offset=".45" stopColor="#f4f4f5" /><stop offset="1" stopColor="#b4b4bc" /></radialGradient>
+      </defs>
+      <rect width="120" height="120" fill="url(#art-bg-r)" />
+      <g transform="rotate(8 60 60)">
+        <rect x="14" y="18" width="92" height="92" rx="8" fill="rgba(0,0,0,.25)" />
+        <rect x="14" y="14" width="92" height="92" rx="8" fill="#27272a" />
+        <rect x="19" y="19" width="82" height="82" rx="3" fill="url(#art-felt)" />
+        {[1, 2, 3].map((k) => <g key={k}><line x1={19 + k * 20.5} y1="19" x2={19 + k * 20.5} y2="101" stroke="rgba(0,0,0,.3)" /><line x1="19" y1={19 + k * 20.5} x2="101" y2={19 + k * 20.5} stroke="rgba(0,0,0,.3)" /></g>)}
+        {cells.map(([r, c, p], i) => (
+          <g key={i}>
+            <circle cx={29.25 + c * 20.5} cy={31.5 + r * 20.5} r="8" fill="rgba(0,0,0,.35)" />
+            <circle cx={29.25 + c * 20.5} cy={29.25 + r * 20.5} r="8" fill={p === 1 ? 'url(#art-rd)' : 'url(#art-rl)'} />
+          </g>
+        ))}
+        {/* a disc mid-flip */}
+        <ellipse cx={29.25 + 3 * 20.5} cy={29.25 + 3 * 20.5 - 6} rx="3.2" ry="8.5" fill="url(#art-rl)" stroke="#3f3f46" strokeWidth=".8" />
+      </g>
+    </svg>
+  )
+}
+
+export function ShipsArt() {
+  return (
+    <svg viewBox="0 0 120 120" className="w-full h-full block" aria-hidden>
+      <defs>
+        <linearGradient id="art-sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#38bdf8" /><stop offset=".5" stopColor="#0369a1" /><stop offset="1" stopColor="#082f49" /></linearGradient>
+        <linearGradient id="art-hull" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#e2e8f0" /><stop offset=".55" stopColor="#64748b" /><stop offset="1" stopColor="#1e293b" /></linearGradient>
+        <radialGradient id="art-boom" cx=".5" cy=".5" r=".5"><stop offset="0" stopColor="#fff7ae" /><stop offset=".35" stopColor="#f97316" /><stop offset=".7" stopColor="#dc2626" /><stop offset="1" stopColor="rgba(220,38,38,0)" /></radialGradient>
+      </defs>
+      <rect width="120" height="120" fill="url(#art-sea)" />
+      {Array.from({ length: 9 }, (_, k) => <g key={k} stroke="rgba(255,255,255,.12)"><line x1={k * 13.3} y1="0" x2={k * 13.3} y2="120" /><line x1="0" y1={k * 13.3} x2="120" y2={k * 13.3} /></g>)}
+      {/* the submarine */}
+      <g transform="translate(14 58)">
+        <rect x="0" y="12" width="78" height="20" rx="10" fill="url(#art-hull)" />
+        <rect x="30" y="2" width="20" height="14" rx="4" fill="url(#art-hull)" />
+        <rect x="38" y="-6" width="3" height="10" rx="1.5" fill="#94a3b8" />
+        {[14, 26, 58].map((x) => <circle key={x} cx={x} cy="22" r="3" fill="#fde68a" stroke="#334155" strokeWidth="1" />)}
+      </g>
+      {/* splashes and a hit */}
+      <circle cx="98" cy="28" r="5" fill="#fff" opacity=".9" /><circle cx="98" cy="28" r="9" fill="none" stroke="#fff" strokeOpacity=".5" />
+      <circle cx="26" cy="30" r="4" fill="#fff" opacity=".85" />
+      <circle cx="80" cy="76" r="15" fill="url(#art-boom)" />
+      {/* a target */}
+      <g stroke="#fde047" strokeWidth="2.5" fill="none" opacity=".95"><circle cx="58" cy="26" r="11" /><line x1="58" y1="9" x2="58" y2="43" /><line x1="41" y1="26" x2="75" y2="26" /></g>
+    </svg>
+  )
+}
+
+export function MemoryArt() {
+  const card = (x: number, y: number, rot: number, face?: string) => (
+    <g transform={`rotate(${rot} ${x + 17} ${y + 22})`}>
+      <rect x={x + 1} y={y + 3} width="34" height="44" rx="6" fill="rgba(0,0,0,.25)" />
+      <rect x={x} y={y} width="34" height="44" rx="6" fill={face ? '#ffffff' : 'url(#art-mback)'} stroke={face ? '#a7f3d0' : 'rgba(255,255,255,.4)'} strokeWidth="2" />
+      {face ? <text x={x + 17} y={y + 29} fontSize="20" textAnchor="middle">{face}</text> : <circle cx={x + 17} cy={y + 22} r="6" fill="rgba(255,255,255,.3)" />}
+    </g>
+  )
+  return (
+    <svg viewBox="0 0 120 120" className="w-full h-full block" aria-hidden>
+      <defs>
+        <linearGradient id="art-bg-m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fbcfe8" /><stop offset="1" stopColor="#be185d" /></linearGradient>
+        <linearGradient id="art-mback" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#8b5cf6" /><stop offset="1" stopColor="#312e81" /></linearGradient>
+      </defs>
+      <rect width="120" height="120" fill="url(#art-bg-m)" />
+      <circle cx="20" cy="100" r="30" fill="rgba(255,255,255,.15)" />
+      {card(10, 12, -10)}{card(44, 8, 0, '🦊')}{card(78, 14, 10)}
+      {card(14, 62, -6, '🦊')}{card(48, 64, 4)}{card(80, 62, 12)}
+    </svg>
+  )
+}

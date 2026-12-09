@@ -5,16 +5,25 @@ import type { Match, Member } from '../types'
 import { GAME_TITLE, myIndex, turnOf } from './matches'
 import { DEFAULT_RULES, type Rules } from './checkers'
 import { CheckersGame } from './CheckersGame'
-import { CheckersArt, FourRowArt } from './art'
+import { CheckersArt, FourRowArt, MemoryArt, ReversiArt, ShipsArt, TttArt } from './art'
+import { TttGame } from './TttGame'
+import { ReversiGame } from './ReversiGame'
+import { ShipsGame } from './ShipsGame'
+import { MemoryGame } from './MemoryGame'
 import { FourRowGame } from './FourRowGame'
 import { LEVELS, SetupSheet, asPlayer, readStats, type Online, type Player, type Setup } from './shell'
 
 /** 🎮 The games room: games for the whole family – against each other on one phone, or against the computer. */
 
-type GameId = 'checkers' | 'fourRow'
-const GAMES: { id: GameId; title: string; blurb: string; art: () => ReactNode; tint: string }[] = [
+type GameId = 'checkers' | 'fourRow' | 'ttt' | 'reversi' | 'ships' | 'memory'
+type Mode = Setup['mode']
+const GAMES: { id: GameId; title: string; blurb: string; art: () => ReactNode; tint: string; modes?: Mode[]; levelNames?: Partial<Record<'easy' | 'medium' | 'hard', string>>; levelTitle?: string }[] = [
   { id: 'checkers', title: 'דמקה', blurb: 'הקלאסיקה – לאכול, להגיע לסוף ולהפוך למלך', art: () => <CheckersArt />, tint: 'from-amber-500/30 to-orange-700/30' },
+  { id: 'ships', title: 'צוללות', blurb: 'מסתירים צי ויורים – מי יטביע ראשון?', art: () => <ShipsArt />, tint: 'from-cyan-500/30 to-blue-800/30' },
+  { id: 'reversi', title: 'רברסי', blurb: 'סוגרים שורה – והאבנים מתהפכות לצבע שלך', art: () => <ReversiArt />, tint: 'from-emerald-500/30 to-green-800/30' },
   { id: 'fourRow', title: 'ארבע בשורה', blurb: 'מפילים דסקיות – ארבע בשורה מנצח', art: () => <FourRowArt />, tint: 'from-sky-500/30 to-blue-700/30' },
+  { id: 'ttt', title: 'איקס-עיגול', blurb: 'שלושה בשורה – קצר, מהיר ומתאים לכולם', art: () => <TttArt />, tint: 'from-violet-500/30 to-purple-800/30' },
+  { id: 'memory', title: 'זיכרון', blurb: 'הופכים קלפים ומחפשים זוגות', art: () => <MemoryArt />, tint: 'from-pink-500/30 to-rose-800/30', modes: ['solo', 'two'], levelNames: { easy: '12 קלפים', medium: '16 קלפים', hard: '24 קלפים' }, levelTitle: 'כמה קלפים?' },
 ]
 
 function readRules(): Rules {
@@ -36,7 +45,7 @@ export function GamesEntry({ member }: { member: Member }) {
         </div>
         <div className="flex-1">
           <div className="text-xl font-extrabold">🎮 משחקים {waiting > 0 && <span className="align-middle text-xs font-bold bg-amber-400 text-slate-900 rounded-full px-2 py-0.5 animate-pulse">{waiting} מחכים לך</span>}</div>
-          <div className="text-sm text-white/80">דמקה, ארבע בשורה – אחד נגד השני או נגד המחשב</div>
+          <div className="text-sm text-white/80">6 משחקים – דמקה, צוללות, רברסי ועוד · לבד, יחד או נגד המחשב</div>
         </div>
         <span className="text-2xl">‹</span>
       </button>
@@ -65,9 +74,15 @@ export function GamesHub({ member, onClose }: { member: Member; onClose: () => v
   if (playing) {
     const back = () => setPlaying(null)
     const again = () => setPlaying({ ...playing, round: playing.round + 1 })
-    return playing.id === 'checkers'
-      ? <CheckersGame key={playing.round} setup={playing.setup} rules={rules} onBack={back} onAgain={again} />
-      : <FourRowGame key={playing.round} setup={playing.setup} onBack={back} onAgain={again} />
+    const p = { key: playing.round, setup: playing.setup, onBack: back, onAgain: again }
+    switch (playing.id) {
+      case 'checkers': return <CheckersGame {...p} rules={rules} />
+      case 'fourRow': return <FourRowGame {...p} />
+      case 'ttt': return <TttGame {...p} />
+      case 'reversi': return <ReversiGame {...p} />
+      case 'ships': return <ShipsGame {...p} />
+      case 'memory': return <MemoryGame {...p} />
+    }
   }
 
   const game = GAMES.find((g) => g.id === picking)
@@ -115,16 +130,16 @@ export function GamesHub({ member, onClose }: { member: Member; onClose: () => v
             )
           })}
         </div>
-        <p className="text-center text-xs text-white/40 mt-8">עוד משחקים בדרך ✨</p>
+        <p className="text-center text-xs text-white/40 mt-8">רוצים עוד משחק? תגידו להורים ✨</p>
       </div>
 
       {game && (
-        <SetupSheet me={member} title={game.title} art={game.art()} onClose={() => setPicking(null)}
+        <SetupSheet me={member} title={game.title} art={game.art()} onClose={() => setPicking(null)} modes={game.modes} levelNames={game.levelNames} levelTitle={game.levelTitle}
           onStart={(setup) => {
             setPicking(null)
             if (setup.mode === 'online') {
               const after = clockNow() - 60_000
-              dispatch({ type: 'matchInvite', from: member.id, to: setup.rival!, game: game.id, fromFirst: setup.meFirst !== false, rules: game.id === 'checkers' ? rules : undefined })
+              dispatch({ type: 'matchInvite', from: member.id, to: setup.rival!, game: game.id as Match['game'], fromFirst: setup.meFirst !== false, rules: game.id === 'checkers' ? rules : undefined })
               setOnlineOpen({ rival: setup.rival, game: game.id, after })
             } else setPlaying({ id: game.id, setup, round: 0 })
           }}
@@ -146,7 +161,8 @@ export function GamesHub({ member, onClose }: { member: Member; onClose: () => v
 /** An invitation to me, or a game where it's my turn. */
 const needsMe = (m: Match, me: string) => {
   const i = myIndex(m, me)
-  return i >= 0 && ((m.status === 'invited' && m.by !== me) || (m.status === 'playing' && turnOf(m) === i))
+  const placing = m.game === 'ships' && m.status === 'playing' && !m.fleets?.[me]
+  return i >= 0 && ((m.status === 'invited' && m.by !== me) || placing || (m.status === 'playing' && turnOf(m) === i))
 }
 
 function OnlineLobby({ member, onOpen }: { member: Member; onOpen: (id: string) => void }) {
@@ -164,14 +180,15 @@ function OnlineLobby({ member, onOpen }: { member: Member; onOpen: (id: string) 
           const other = name(m.players.find((id) => id !== member.id)!)
           const me = myIndex(m, member.id)
           const invitedMe = m.status === 'invited' && m.by !== member.id
-          const myTurn = m.status === 'playing' && turnOf(m) === me
+          const placing = m.game === 'ships' && m.status === 'playing' && !m.fleets?.[member.id]
+          const myTurn = placing || (m.status === 'playing' && turnOf(m) === me)
           return (
             <div key={m.id} className={`rounded-2xl p-3 flex items-center gap-3 border ${invitedMe || myTurn ? 'bg-amber-400/15 border-amber-300/50' : 'bg-white/5 border-white/10'}`}>
               <span className="text-3xl">{other?.emoji}</span>
               <button className="flex-1 min-w-0 text-right" onClick={() => m.status === 'playing' && onOpen(m.id)} disabled={m.status !== 'playing'}>
                 <div className="font-bold">{GAME_TITLE[m.game]} {invitedMe ? `– ${other?.name} מזמין/ה אותך!` : `נגד ${other?.name}`}</div>
                 <div className={`text-xs ${myTurn ? 'text-amber-300 font-bold' : 'text-white/60'}`}>
-                  {invitedMe ? 'רוצה לשחק?' : m.status === 'invited' ? 'מחכים שיאשר/תאשר…' : myTurn ? '⭐ התור שלך – לחצו לשחק' : `התור של ${other?.name}`}
+                  {invitedMe ? 'רוצה לשחק?' : m.status === 'invited' ? 'מחכים שיאשר/תאשר…' : placing ? '🚢 סדר/י את הצי שלך' : myTurn ? '⭐ התור שלך – לחצו לשחק' : m.game === 'ships' && turnOf(m) === null ? `${other?.name} מסדר/ת את הצי` : `התור של ${other?.name}`}
                 </div>
               </button>
               {invitedMe ? (
@@ -232,8 +249,15 @@ function OnlineMatch({ match, member, rules, onBack }: { match?: Match; member: 
     moves: match.moves, me: me as 0 | 1, status: match.status, winner: match.winner, resigned: match.resigned, rules: match.rules,
     send: (move) => dispatch({ type: 'matchMove', id: match.id, memberId: member.id, move }),
     leave: () => { if (confirm('לוותר על המשחק? המשחק ייגמר ו' + other.name + ' ינצח/תנצח')) dispatch({ type: 'matchLeave', id: match.id, memberId: member.id }) },
+    fleets: [match.fleets?.[match.players[0]] ?? null, match.fleets?.[match.players[1]] ?? null],
+    sendFleet: (fleet) => dispatch({ type: 'matchSetup', id: match.id, memberId: member.id, fleet }),
   }
-  return match.game === 'checkers'
-    ? <CheckersGame setup={setup} rules={(match.rules as Rules | undefined) ?? rules} online={online} onBack={onBack} onAgain={onBack} />
-    : <FourRowGame setup={setup} online={online} onBack={onBack} onAgain={onBack} />
+  const p = { setup, online, onBack, onAgain: onBack }
+  switch (match.game) {
+    case 'checkers': return <CheckersGame {...p} rules={(match.rules as Rules | undefined) ?? rules} />
+    case 'fourRow': return <FourRowGame {...p} />
+    case 'ttt': return <TttGame {...p} />
+    case 'reversi': return <ReversiGame {...p} />
+    case 'ships': return <ShipsGame {...p} />
+  }
 }

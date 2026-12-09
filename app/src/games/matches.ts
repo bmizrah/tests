@@ -4,10 +4,13 @@
  */
 import * as C from './checkers'
 import * as F from './fourRow'
+import * as T from './ttt'
+import * as R from './reversi'
+import * as S from './ships'
 import type { Match } from '../types'
 
 export type GameId = Match['game']
-export const GAME_TITLE: Record<GameId, string> = { checkers: 'דמקה', fourRow: 'ארבע בשורה' }
+export const GAME_TITLE: Record<GameId, string> = { checkers: 'דמקה', fourRow: 'ארבע בשורה', ttt: 'איקס-עיגול', reversi: 'רברסי', ships: 'צוללות' }
 
 // ---- checkers moves as text: "r,c;r,c;r,c" (from, then every landing square) ----
 export const encodeMove = (m: C.Move) => [m.from, ...m.path].map(([r, c]) => `${r},${c}`).join(';')
@@ -51,6 +54,13 @@ export function replayFourRow(moves: number[]) {
 
 /** Is it over, and who won – straight from the moves. */
 export function matchOutcome(m: Match): { over: boolean; winner: 0 | 1 | null } | null {
+  if (m.game === 'ttt') return T.replay(m.moves as number[])
+  if (m.game === 'reversi') return R.replay(m.moves as number[])
+  if (m.game === 'ships') {
+    const f = shipsFleets(m)
+    if (!f) return m.moves.length ? null : { over: false, winner: null }
+    return S.replay(f, m.moves as number[])
+  }
   if (m.game === 'fourRow') {
     const r = replayFourRow(m.moves as number[])
     return r && { over: r.over, winner: r.winner }
@@ -59,5 +69,16 @@ export function matchOutcome(m: Match): { over: boolean; winner: 0 | 1 | null } 
   return r && { over: r.over, winner: r.winner }
 }
 
-export const turnOf = (m: Match): 0 | 1 => (m.moves.length % 2) as 0 | 1
+/** Both fleets, in player order – or null while someone is still placing theirs. */
+export function shipsFleets(m: Match): [S.Ship[], S.Ship[]] | null {
+  const a = m.fleets?.[m.players[0]], b = m.fleets?.[m.players[1]]
+  return a && b ? [a, b] : null
+}
+
+/** Whose turn it is (0 / 1), or null when nobody can move (placing fleets, or a reversi game that ended). */
+export function turnOf(m: Match): 0 | 1 | null {
+  if (m.game === 'ships' && !shipsFleets(m)) return null
+  if (m.game === 'reversi') { const t = R.replay(m.moves as number[])?.turn; return t ? ((t - 1) as 0 | 1) : null }
+  return (m.moves.length % 2) as 0 | 1
+}
 export const myIndex = (m: Match, memberId: string): 0 | 1 | -1 => (m.players[0] === memberId ? 0 : m.players[1] === memberId ? 1 : -1)

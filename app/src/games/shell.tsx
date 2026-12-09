@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useStore } from '../store'
 import type { Member } from '../types'
+import type { Ship } from './ships'
 
 /** Shared pieces of the games room: players, setup, the game frame, the result card, personal records. */
 
@@ -14,7 +15,7 @@ export const levelLabel = (l: Level) => LEVELS.find((x) => x.id === l)!.label
 
 export interface Player { name: string; emoji: string; ai?: Level; memberId?: string }
 /** players[0] moves first. 'online' = each on their own phone (`rival` = the other member's id). */
-export interface Setup { mode: 'ai' | 'two' | 'online'; level: Level; players: [Player, Player]; rival?: string; meFirst?: boolean }
+export interface Setup { mode: 'ai' | 'two' | 'online' | 'solo'; level: Level; players: [Player, Player]; rival?: string; meFirst?: boolean }
 
 /** A game between two phones, as the game screen needs it. */
 export interface Online {
@@ -26,6 +27,9 @@ export interface Online {
   rules?: { mustCapture: boolean; flyingKings: boolean; menCaptureBack: boolean }
   send: (move: number | string) => void
   leave: () => void
+  /** 🚢 both fleets in player order (null = not placed yet), and hiding mine */
+  fleets?: [Ship[] | null, Ship[] | null]
+  sendFleet?: (fleet: Ship[]) => void
 }
 
 export const computer = (level: Level): Player => ({ name: 'המחשב', emoji: '🤖', ai: level })
@@ -50,27 +54,41 @@ export function recordResult(memberId: string | undefined, game: string, level: 
 
 // ---------------- setup ----------------
 
-export function SetupSheet({ me, title, art, onStart, onClose, extra }: {
+type Mode = Setup['mode']
+const MODE_INFO: Record<Mode, { icon: string; label: string }> = {
+  ai: { icon: '🤖', label: 'נגד המחשב' },
+  solo: { icon: '🧠', label: 'לבד' },
+  two: { icon: '👥', label: 'שניים בטלפון אחד' },
+  online: { icon: '📱', label: 'כל אחד בטלפון שלו' },
+}
+
+export function SetupSheet({ me, title, art, onStart, onClose, extra, modes = ['ai', 'two', 'online'], levelNames, levelTitle = 'רמה' }: {
   me: Member; title: string; art: ReactNode; onStart: (s: Setup) => void; onClose: () => void; extra?: ReactNode
+  modes?: Mode[]; levelNames?: Partial<Record<Level, string>>; levelTitle?: string
 }) {
   const { state } = useStore()
   const others = state.members.filter((m) => m.id !== me.id)
-  const [mode, setMode] = useState<'ai' | 'two' | 'online'>(() => (localStorage.getItem('games-mode') as 'ai' | 'two' | 'online') || 'ai')
+  const [mode, setMode] = useState<Mode>(() => {
+    const saved = localStorage.getItem('games-mode') as Mode | null
+    return saved && modes.includes(saved) ? saved : modes[0]
+  })
   const [level, setLevel] = useState<Level>(() => (localStorage.getItem('games-level') as Level) || 'medium')
   const [meFirst, setMeFirst] = useState(true)
   const firstKid = others.find((m) => m.role !== 'parent')?.id ?? others[0]?.id ?? 'guest'
-  const [rival, setRival] = useState<string>(() => (localStorage.getItem('games-mode') === 'online' ? firstKid : 'guest'))
+  const [rival, setRival] = useState<string>(() => (mode === 'online' ? firstKid : 'guest'))
   const online = mode === 'online'
-  const pickable = online ? others : others
+  const pickMode = (m: Mode) => { setMode(m); if (m === 'online' && rival === 'guest') setRival(firstKid) }
   const start = () => {
     try { localStorage.setItem('games-mode', mode); localStorage.setItem('games-level', level) } catch { /* ignore */ }
     const rm = others.find((m) => m.id === rival)
     if (online && !rm) return
-    const other = mode === 'ai' ? computer(level) : rm ? asPlayer(rm) : { name: 'אורח/ת', emoji: '🙂' }
     const mine = asPlayer(me)
+    if (mode === 'solo') { onStart({ mode, level, players: [mine, mine] }); return }
+    const other = mode === 'ai' ? computer(level) : rm ? asPlayer(rm) : { name: 'אורח/ת', emoji: '🙂' }
     onStart({ mode, level, players: meFirst ? [mine, other] : [other, mine], rival: rm?.id, meFirst })
   }
   const chip = (on: boolean) => `rounded-2xl border-2 transition ${on ? 'border-white bg-white/20' : 'border-white/15 bg-white/5'}`
+  const showLevel = mode === 'ai' || mode === 'solo' || (levelNames && mode === 'two')
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
       <div className="w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] bg-gradient-to-b from-slate-900 to-indigo-950 text-white p-5 pb-8 shadow-2xl border border-white/10 max-h-[92vh] overflow-y-auto"
@@ -81,34 +99,31 @@ export function SetupSheet({ me, title, art, onStart, onClose, extra }: {
           <button onClick={onClose} className="w-9 h-9 rounded-full bg-white/10" aria-label="סגירה">✕</button>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 mb-5">
-          <button onClick={() => setMode('ai')} className={`${chip(mode === 'ai')} p-2.5 text-center`}>
-            <div className="text-3xl mb-1">🤖</div><div className="font-bold text-sm leading-tight">נגד המחשב</div>
-          </button>
-          <button onClick={() => setMode('two')} className={`${chip(mode === 'two')} p-2.5 text-center`}>
-            <div className="text-3xl mb-1">👥</div><div className="font-bold text-sm leading-tight">שניים בטלפון אחד</div>
-          </button>
-          <button onClick={() => { setMode('online'); if (rival === 'guest') setRival(others.find((m) => m.role !== 'parent')?.id ?? others[0]?.id ?? 'guest') }} className={`${chip(online)} p-2.5 text-center`}>
-            <div className="text-3xl mb-1">📱</div><div className="font-bold text-sm leading-tight">כל אחד בטלפון שלו</div>
-          </button>
+        <div className="grid gap-2 mb-5" style={{ gridTemplateColumns: `repeat(${modes.length}, minmax(0, 1fr))` }}>
+          {modes.map((m) => (
+            <button key={m} onClick={() => pickMode(m)} className={`${chip(mode === m)} p-2.5 text-center`}>
+              <div className="text-3xl mb-1">{MODE_INFO[m].icon}</div><div className="font-bold text-sm leading-tight">{MODE_INFO[m].label}</div>
+            </button>
+          ))}
         </div>
 
-        {mode === 'ai' ? (
+        {showLevel && (
           <>
-            <div className="text-sm text-white/70 mb-2">רמה</div>
+            <div className="text-sm text-white/70 mb-2">{levelTitle}</div>
             <div className="grid grid-cols-3 gap-2 mb-5">
               {LEVELS.map((l) => (
                 <button key={l.id} onClick={() => setLevel(l.id)} className={`${chip(level === l.id)} py-2.5`}>
-                  <span className="text-xl">{l.icon}</span> <span className="font-semibold">{l.label}</span>
+                  <span className="text-xl">{l.icon}</span> <span className="font-semibold">{levelNames?.[l.id] ?? l.label}</span>
                 </button>
               ))}
             </div>
           </>
-        ) : (
+        )}
+        {(mode === 'two' || online) && (
           <>
             <div className="text-sm text-white/70 mb-2">{online ? 'את מי להזמין? (יקבל/תקבל הודעה בטלפון)' : 'עם מי משחקים?'}</div>
             <div className="flex flex-wrap gap-2 mb-5">
-              {pickable.map((m) => (
+              {others.map((m) => (
                 <button key={m.id} onClick={() => setRival(m.id)} className={`${chip(rival === m.id)} px-3 py-2 flex items-center gap-2`}>
                   <span className="text-xl">{m.emoji}</span><span className="font-semibold">{m.name}</span>
                 </button>
@@ -122,13 +137,17 @@ export function SetupSheet({ me, title, art, onStart, onClose, extra }: {
           </>
         )}
 
-        <div className="text-sm text-white/70 mb-2">מי מתחיל?</div>
-        <div className="grid grid-cols-2 gap-2 mb-5">
-          <button onClick={() => setMeFirst(true)} className={`${chip(meFirst)} py-2.5 font-semibold`}>{me.emoji} אני</button>
-          <button onClick={() => setMeFirst(false)} className={`${chip(!meFirst)} py-2.5 font-semibold`}>
-            {mode === 'ai' ? '🤖 המחשב' : `${others.find((m) => m.id === rival)?.emoji ?? '🙂'} ${others.find((m) => m.id === rival)?.name ?? 'האורח/ת'}`}
-          </button>
-        </div>
+        {mode !== 'solo' && (
+          <>
+            <div className="text-sm text-white/70 mb-2">מי מתחיל?</div>
+            <div className="grid grid-cols-2 gap-2 mb-5">
+              <button onClick={() => setMeFirst(true)} className={`${chip(meFirst)} py-2.5 font-semibold`}>{me.emoji} אני</button>
+              <button onClick={() => setMeFirst(false)} className={`${chip(!meFirst)} py-2.5 font-semibold`}>
+                {mode === 'ai' ? '🤖 המחשב' : `${others.find((m) => m.id === rival)?.emoji ?? '🙂'} ${others.find((m) => m.id === rival)?.name ?? 'האורח/ת'}`}
+              </button>
+            </div>
+          </>
+        )}
         {extra}
         <button onClick={start} disabled={online && rival === 'guest'} className="w-full disabled:opacity-40 rounded-2xl bg-gradient-to-l from-amber-400 to-orange-500 text-slate-900 font-extrabold text-lg py-3.5 shadow-lg shadow-orange-500/30 active:scale-[.98]">
           {online ? '📨 לשלוח הזמנה' : '▶ יאללה, מתחילים!'}
