@@ -10,7 +10,7 @@
  */
 import webpush from 'web-push'
 import { kvGet, kvSet } from './db'
-import { dayKey, tasksFor, weekSummary } from '../src/lib/game'
+import { addDays, dayKey, tasksFor, weekSummary } from '../src/lib/game'
 import { badgesOf } from '../src/lib/badges'
 import { dayActivities, missingRides, rideLabel } from '../src/lib/schedule'
 import type { AppState, Member } from '../src/types'
@@ -144,6 +144,11 @@ export function afterAction(prev: AppState, next: AppState) {
   for (const a of newOnes(prev.announcements, next.announcements)) {
     out.push([next.members.filter((m) => m.id !== a.by).map((m) => m.id), 'family', { title: `${a.icon} ${a.text}`, body: name(a.by), tag: `announce-${a.id}` }])
   }
+  // 📌 a new reminder → the children it is for
+  for (const r of newOnes(prev.reminders, next.reminders)) {
+    const when = r.date === dayKey() ? 'היום' : r.date === addDays(dayKey(), 1) ? 'מחר' : `ב-${r.date.slice(8, 10)}/${r.date.slice(5, 7)}`
+    out.push([r.for, 'mine', { title: `${r.icon} תזכורת: ${r.text}`, body: [`${when}${r.time ? ` ב-${r.time}` : ''}`, r.items?.length ? `🎒 ${r.items.join(', ')}` : ''].filter(Boolean).join(' · '), tag: `rem-${r.id}` }])
+  }
   // 🔄 swaps between siblings
   const title = (id?: string) => next.tasks.find((t) => t.id === id)?.title ?? ''
   for (const r of newOnes(prev.swaps, next.swaps)) {
@@ -202,6 +207,18 @@ export function startPushTimers(getState: () => AppState) {
         const leg = d === o.rideTo && d === o.rideBack ? 'הלוך וחזור' : d === o.rideTo ? 'הלוך' : `חזור${a.end ? ` ב-${a.end}` : ''}`
         void notify([d], 'rides', { title: `🚗 הסעה שלך ב-${d === o.rideTo ? a.time : a.end ?? a.time} (${leg})`, body: `${names(a.memberIds)} · ${a.icon} ${a.title} ב-${a.time}`, tag: `drive-${a.id}` })
       }
+    }
+
+    // 📌 reminders: at their time; without a time – the evening before (18:30) and that morning (07:00)
+    for (const r of state.reminders ?? []) {
+      const left = r.for.filter((id) => !r.doneBy?.[id])
+      if (!left.length) continue
+      const items = r.items?.length ? `🎒 ${r.items.join(', ')}` : undefined
+      let key = '', title = ''
+      if (r.date === today && r.time) { const m = minutes(r.time); if (nowMin >= m && nowMin < m + 120) { key = 'at'; title = `${r.icon} עכשיו: ${r.text}` } }
+      else if (r.date === today && nowMin >= 7 * 60 && nowMin < 11 * 60) { key = 'morning'; title = `${r.icon} היום: ${r.text}` }
+      else if (!r.time && r.date === addDays(today, 1) && nowMin >= 18 * 60 + 30 && nowMin < 21 * 60) { key = 'eve'; title = `${r.icon} מחר: ${r.text}` }
+      if (key && once(`rem:${r.id}:${key}:${today}`)) void notify(left, 'mine', { title, body: items, tag: `rem-${r.id}` })
     }
 
     // 🚗 07:30 – rides nobody took today

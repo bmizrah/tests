@@ -11,7 +11,7 @@ import {
   addMonths, allowancePaid, convertedInMonth, monthKey, depositValue, giftFor, round2, savingsInvested, unitsHeld, advanceLimit, walletBalance,
 } from '../lib/wallet'
 import { createSeed, defaultWallet } from '../seed'
-import type { Activity, AppState, Completion, FamilyGoal, LedgerEntry, Reward, ShoppingItem, Task, WalletSettings } from '../types'
+import type { Activity, AppState, Reminder, Completion, FamilyGoal, LedgerEntry, Reward, ShoppingItem, Task, WalletSettings } from '../types'
 import { clockNow, syncClock } from '../lib/clock'
 
 export const MENTOR_POINTS = 20
@@ -85,6 +85,10 @@ export type Action =
   // reminders
   | { type: 'nudge'; memberId: string; text: string; by: string }
   | { type: 'nudgeSeen'; id: string }
+  | { type: 'saveReminder'; reminder: Partial<Reminder>; by: string }
+  | { type: 'removeReminder'; id: string }
+  | { type: 'reminderCheck'; id: string; memberId: string; item: string; on: boolean }
+  | { type: 'reminderDone'; id: string; memberId: string; done: boolean }
   // testing
   | { type: 'resetActivity' }
   | { type: 'timeTravel'; days: number }
@@ -96,6 +100,7 @@ export const PARENT_ONLY: ReadonlySet<Action['type']> = new Set([
   'resetActivity', 'timeTravel', 'nudge', 'adjust', 'resolveMoneyRequest', 'giveExtra', 'removeExtra',
   'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver',
   'announce', 'removeAnnouncement', 'setMember', 'saveDate', 'removeDate', 'goalReached',
+  'saveReminder', 'removeReminder',
 ])
 
 /** Every action type – the server rejects anything else. */
@@ -104,6 +109,7 @@ export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>
   'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout', 'shopApprove', 'basketToggle',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
   'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra', 'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver', 'announce', 'removeAnnouncement', 'announceSeen', 'sendKudos', 'kudosSeen', 'setProfile', 'setMember', 'saveDate', 'removeDate', 'goalReached',
+  'saveReminder', 'removeReminder', 'reminderCheck', 'reminderDone',
   'resetActivity', 'timeTravel',
 ])
 
@@ -648,6 +654,42 @@ export function reducer(state: AppState, a: Action): AppState {
       const n = { id: uid(), memberId: a.memberId, text, by: a.by, at: clockNow() }
       return { ...state, nudges: [...(state.nudges ?? []), n].slice(-100) }
     }
+    case 'saveReminder': {
+      const r = a.reminder ?? {}
+      const text = String(r.text ?? '').trim().slice(0, 100)
+      const kids = (Array.isArray(r.for) ? r.for : []).filter((id) => state.members.some((m) => m.id === id && m.role !== 'parent'))
+      if (!text || !kids.length) return state
+      const list = state.reminders ?? []
+      const old = r.id ? list.find((x) => x.id === r.id) : undefined
+      const items = [...new Set((Array.isArray(r.items) ? r.items : []).map((s) => String(s).trim().slice(0, 60)).filter(Boolean))].slice(0, 20)
+      const checked = Object.fromEntries(Object.entries(old?.checked ?? {}).filter(([id]) => kids.includes(id)).map(([id, v]) => [id, v.filter((i) => items.includes(i))]))
+      const x: Reminder = {
+        id: old?.id ?? uid(), text, icon: String(r.icon ?? '').slice(0, 8) || '📌', by: old?.by ?? a.by, at: old?.at ?? clockNow(), for: kids,
+        date: DATE.test(String(r.date ?? '')) ? String(r.date) : dayKey(),
+        ...(TIME.test(String(r.time ?? '')) ? { time: String(r.time) } : {}),
+        items, checked, doneBy: Object.fromEntries(Object.entries(old?.doneBy ?? {}).filter(([id]) => kids.includes(id))),
+      }
+      const keep = list.filter((y) => y.id !== x.id && y.date >= addDays(dayKey(), -14))
+      return { ...state, reminders: [...keep, x].slice(-60) }
+    }
+    case 'removeReminder':
+      return { ...state, reminders: (state.reminders ?? []).filter((r) => r.id !== a.id) }
+    case 'reminderCheck':
+    case 'reminderDone':
+      return {
+        ...state,
+        reminders: (state.reminders ?? []).map((r) => {
+          if (r.id !== a.id || !r.for.includes(a.memberId)) return r
+          if (a.type === 'reminderDone') {
+            const doneBy = { ...r.doneBy }
+            if (a.done) doneBy[a.memberId] = clockNow(); else delete doneBy[a.memberId]
+            return { ...r, doneBy }
+          }
+          if (!(r.items ?? []).includes(a.item)) return r
+          const mine = (r.checked?.[a.memberId] ?? []).filter((i) => i !== a.item)
+          return { ...r, checked: { ...r.checked, [a.memberId]: a.on ? [...mine, a.item] : mine } }
+        }),
+      }
     case 'nudgeSeen':
       return { ...state, nudges: (state.nudges ?? []).map((n) => (n.id === a.id && !n.seenAt ? { ...n, seenAt: clockNow() } : n)) }
     case 'setSavingsGoal': {

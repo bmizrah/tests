@@ -24,6 +24,27 @@ export interface Announcement {
   seenBy?: string[]
 }
 
+/** 📌 A reminder for children – no coins, just "don't forget" (pack for the trip, bring gym clothes). */
+export interface Reminder {
+  id: string
+  text: string
+  icon: string
+  by: string
+  at: number
+  /** Children it is for. */
+  for: string[]
+  /** The day it is for (YYYY-MM-DD) – it leaves the lists after that day. */
+  date: string
+  /** Optional HH:MM – the phone reminder comes then (otherwise the evening before and that morning). */
+  time?: string
+  /** Optional checklist (hat, water bottle…). */
+  items?: string[]
+  /** Per child: the items they ticked. */
+  checked?: Record<string, string[]>
+  /** Per child: when they tapped "done". */
+  doneBy?: Record<string, number>
+}
+
 /** 🔄 "Take my chore this week" (optionally: and I'll take yours) – between siblings, for one week only. */
 export interface SwapRequest {
   id: string
@@ -440,6 +461,7 @@ export interface AppState {
   moneyRequests?: MoneyRequest[]
   activities?: Activity[]
   announcements?: Announcement[]
+  reminders?: Reminder[]
   kudos?: Kudos[]
   /** 🔄 Siblings swapping this week's rotation chores. */
   swaps?: SwapRequest[]

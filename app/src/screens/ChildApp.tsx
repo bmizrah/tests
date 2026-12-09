@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react'
 import { TaskCard, type Skin } from '../components/TaskCard'
 import { BadgesRow } from '../components/Badges'
 import { SwapAsk, SwapInbox } from '../components/Swaps'
+import { KidReminders } from '../components/Reminders'
 import { Avatar, Bar, BottomNav, Empty, Field, Section, Sheet, Toast, btnGhost, btnPrimary, inputCls, pal } from '../components/ui'
 import { children, coinsOf, dayKey, homeworkPoints, needsOk, taskPoints, levelInfo, levelTitle, pendingOf, rewardsFor, streakInfo, tasksFor, weekCompare, xpOf, type TodayItem } from '../lib/game'
 import { MENTOR_POINTS, useStore } from '../store'
@@ -113,6 +114,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
       <main className="max-w-xl mx-auto px-4 pt-5">
         {tab === 'home' && (
           <>
+            <KidReminders member={member} />
             <Announcements member={member} />
             <SwapInbox member={member} />
             <KudosInbox member={member} />

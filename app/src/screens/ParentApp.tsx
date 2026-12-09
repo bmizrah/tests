@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Avatar, BottomNav, Empty, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
+import { RemindersBoard } from '../components/Reminders'
 import { HE_DAY_LETTERS, children, daysLabel, homeworkFinished, overdueHomework, rotationOwner, weekPotential, weekStart } from '../lib/game'
 import { useStore } from '../store'
 import type { Member, Task, TaskKind } from '../types'
@@ -181,6 +182,7 @@ function Tasks({ member }: { member: Member }) {
         <button onClick={() => { setTemplate(undefined); setEditing('new') }} className={btnPrimary}>+ משימה חדשה</button>
         <button onClick={addPack} className={btnGhost}>✨ משימות לפי גיל</button>
       </div>
+      {view !== 'library' && <RemindersBoard member={member} kidId={view === 'all' ? undefined : view} />}
       <div className="flex gap-2 overflow-x-auto mb-4 pb-1">
         <button onClick={() => setView('all')} className={`shrink-0 rounded-full border px-3 py-1.5 text-sm ${view === 'all' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white border-slate-200'}`}>כל המשימות</button>
         {kids.map((k) => (
