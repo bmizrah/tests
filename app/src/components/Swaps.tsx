@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Avatar, Sheet, btnGhost, btnPrimary } from './ui'
-import { currentCompletion, rotationOwners, weekStart } from '../lib/game'
+import { currentCompletion, rotationOwners, turnKey, turnWord } from '../lib/game'
 import { useStore } from '../store'
 import type { Member, Task } from '../types'
 
@@ -20,7 +20,7 @@ export function SwapAsk({ member, task, onClose, onSent }: { member: Member; tas
   }
   return (
     <Sheet open onClose={onClose} title={`🔄 להחליף: ${task.icon} ${task.title}`}>
-      <p className="text-sm text-slate-600 mb-3">רק לשבוע הזה. אם האח/ות מסכים/ה – זה מתחלף לבד, וההורים רואים.</p>
+      <p className="text-sm text-slate-600 mb-3">רק {turnWord(task) === 'היום' ? 'להיום' : 'לשבוע הזה'}. אם האח/ות מסכים/ה – זה מתחלף לבד, וההורים רואים.</p>
       <div className="text-sm font-semibold mb-1.5">עם מי?</div>
       <div className="grid gap-2 mb-4">
         {sibs.map((k) => (
@@ -54,8 +54,10 @@ export function SwapAsk({ member, task, onClose, onSent }: { member: Member; tas
 /** Swap requests for me (accept / no) and the ones I sent that wait for an answer. */
 export function SwapInbox({ member }: { member: Member }) {
   const { state, dispatch } = useStore()
-  const week = weekStart()
-  const open = (state.swaps ?? []).filter((r) => r.status === 'open' && r.week === week)
+  const open = (state.swaps ?? []).filter((r) => {
+    const t = state.tasks.find((x) => x.id === r.taskId)
+    return r.status === 'open' && !!t && r.week === turnKey(t)
+  })
   const incoming = open.filter((r) => r.to === member.id)
   const outgoing = open.filter((r) => r.from === member.id)
   if (!incoming.length && !outgoing.length) return null
@@ -65,7 +67,7 @@ export function SwapInbox({ member }: { member: Member }) {
     <div className="grid gap-2 mb-5">
       {incoming.map((r) => (
         <div key={r.id} className="rounded-3xl bg-sky-50 border border-sky-200 p-4">
-          <div className="font-semibold text-sky-950">🔄 {name(r.from)} מבקש/ת להחליף איתך השבוע</div>
+          <div className="font-semibold text-sky-950">🔄 {name(r.from)} מבקש/ת להחליף איתך {turnWord(task(r.taskId)!)}</div>
           <div className="text-sm text-sky-900 mt-1">
             את/ה תעשה/י: <b>{task(r.taskId)?.icon} {task(r.taskId)?.title}</b>
             {r.backTaskId ? <> · ו{name(r.from)} יעשה/תעשה במקומך: <b>{task(r.backTaskId)?.icon} {task(r.backTaskId)?.title}</b></> : <> (בתור טובה)</>}

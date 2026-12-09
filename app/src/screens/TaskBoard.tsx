@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Avatar, Sheet, btnGhost } from '../components/ui'
 import { RemindersBoard } from '../components/Reminders'
-import { children, currentCompletion, daysLabel, homeworkFinished, rotationOwners, taskPoints, tasksFor, weekIndex, weekPotential, weekStart } from '../lib/game'
+import { children, currentCompletion, daysLabel, homeworkFinished, dayIndex, rotatesDaily, rotationOwners, taskPoints, tasksFor, turnKey, turnWord, weekIndex, weekPotential } from '../lib/game'
 import { clockNow } from '../lib/clock'
 import { useStore } from '../store'
 import type { AppState, Member, Task, TaskKind } from '../types'
@@ -19,7 +19,7 @@ export const KIND_META: Record<TaskKind, { icon: string; label: string; hint: st
 const freqLabel = (t: Task) => {
   if (t.kind === 'homework') return t.dueDate ? `עד ${t.dueDate.slice(8, 10)}/${t.dueDate.slice(5, 7)}` : ''
   if (t.kind === 'bounty') return t.assignees.length ? 'הראשון שלוקח' : 'פתוחה לכולם'
-  if (t.recurrence === 'daily') return daysLabel(t) || 'כל יום'
+  if (t.recurrence === 'daily') return `${daysLabel(t) || 'כל יום'}${t.kind === 'rotation' ? (rotatesDaily(t) ? ' · מתחלף כל יום' : ' · אותו ילד כל השבוע') : ''}`
   if (t.recurrence === 'weekly') return `פעם בשבוע${daysLabel(t) ? ` · ${daysLabel(t)}` : ''}`
   return 'פעם אחת'
 }
@@ -34,13 +34,14 @@ function nextAssignees(task: Task, kidId: string, kids: Member[]): string[] | st
   return next
 }
 
-/** Who does each rotation chore this week and in the coming weeks (0 = this week). */
-export function upcomingOwners(state: AppState, weeks: number) {
-  return Array.from({ length: weeks }, (_, i) => rotationOwners(state, new Date(clockNow() + i * 7 * 864e5)))
+/** Who does each rotation chore in the coming turns (0 = now): `step` 1 = days, 7 = weeks. */
+export function upcomingOwners(state: AppState, turns: number, step = 7) {
+  return Array.from({ length: turns }, (_, i) => rotationOwners(state, new Date(clockNow() + i * step * 864e5)))
 }
+const stepOf = (t: Task) => (rotatesDaily(t) ? 1 : 7)
 
 /** Swaps for future weeks only (old ones are dropped). */
-const keptWeeks = (t: Task) => Object.fromEntries(Object.entries(t.weekOwner ?? {}).filter(([w]) => w > weekStart()))
+const keptWeeks = (t: Task) => Object.fromEntries(Object.entries(t.weekOwner ?? {}).filter(([w]) => w > turnKey(t)))
 
 /**
  * Change a task without surprises: rotation chores are balanced against each other, so changing one could
@@ -49,7 +50,6 @@ const keptWeeks = (t: Task) => Object.fromEntries(Object.entries(t.weekOwner ?? 
 function useUpdateTask() {
   const { state, dispatch } = useStore()
   return (task: Task, patch: Partial<Task>) => {
-    const ws = weekStart()
     const before = rotationOwners(state)
     const after = rotationOwners({ ...state, tasks: state.tasks.map((t) => (t.id === task.id ? { ...t, ...patch } : t)) })
     dispatch({ type: 'updateTask', taskId: task.id, patch })
@@ -58,7 +58,7 @@ function useUpdateTask() {
       if (!t2.active || t2.hidden || t2.kind !== 'rotation' || (t.id === task.id && patch.weekOwner)) continue
       const was = before.get(t.id)
       if (!was || after.get(t.id) === was || !t2.assignees.includes(was)) continue
-      dispatch({ type: 'updateTask', taskId: t.id, patch: { weekOwner: { ...keptWeeks(t2), [ws]: was } } })
+      dispatch({ type: 'updateTask', taskId: t.id, patch: { weekOwner: { ...keptWeeks(t2), [turnKey(t2)]: was } } })
     }
   }
 }
@@ -75,7 +75,8 @@ function useToggleKid() {
 }
 
 const WEEK_NAMES = ['השבוע', 'שבוע הבא', 'בעוד שבועיים', 'בעוד 3 שבועות', 'בעוד 4 שבועות', 'בעוד 5 שבועות']
-const weekName = (i: number) => WEEK_NAMES[i] ?? `בעוד ${i} שבועות`
+const DAY_NAMES = ['היום', 'מחר', 'מחרתיים', 'בעוד 3 ימים', 'בעוד 4 ימים', 'בעוד 5 ימים']
+const turnName = (t: Task, i: number) => (rotatesDaily(t) ? DAY_NAMES[i] ?? `בעוד ${i} ימים` : WEEK_NAMES[i] ?? `בעוד ${i} שבועות`)
 
 /** 🔄 A rotation: who does it this week, the coming weeks, and a new order by tapping the children one after another. */
 function RotationEditor({ task }: { task: Task }) {
@@ -83,16 +84,18 @@ function RotationEditor({ task }: { task: Task }) {
   const update = useUpdateTask()
   const kids = children(state)
   const [order, setOrder] = useState<string[] | null>(null)
-  const weeks = upcomingOwners(state, Math.max(task.assignees.length, 1)).map((m) => m.get(task.id))
+  const daily = rotatesDaily(task)
+  const when = turnWord(task)
+  const weeks = upcomingOwners(state, Math.max(task.assignees.length, 1), stepOf(task)).map((m) => m.get(task.id))
   const name = (id?: string) => state.members.find((m) => m.id === id)?.name ?? ''
-  const setThisWeek = (id: string) => update(task, { weekOwner: { ...keptWeeks(task), [weekStart()]: id } })
+  const setThisWeek = (id: string) => update(task, { weekOwner: { ...keptWeeks(task), [turnKey(task)]: id } })
   const save = () => {
     if (!order?.length) return
-    // Stored so that the natural turn this week is the first one tapped, next week the second…
-    const w = weekIndex()
+    // Stored so that the natural turn now is the first one tapped, the next turn the second…
+    const w = daily ? dayIndex() : weekIndex()
     const arr: string[] = new Array(order.length)
     order.forEach((id, i) => { arr[(w + i) % order.length] = id })
-    update(task, { assignees: arr, weekOwner: { ...keptWeeks(task), [weekStart()]: order[0] } })
+    update(task, { assignees: arr, weekOwner: { ...keptWeeks(task), [turnKey(task)]: order[0] } })
     setOrder(null)
   }
   const chip = 'flex items-center gap-2 rounded-full pl-3 pr-1 py-1 border-2'
@@ -101,7 +104,7 @@ function RotationEditor({ task }: { task: Task }) {
     return (
       <div className="mb-5 rounded-2xl bg-violet-50 border border-violet-200 p-3">
         <div className="text-sm font-semibold mb-1">✏️ סדר חדש</div>
-        <div className="text-xs text-violet-900 mb-3">לחצו על הילדים לפי הסדר: <b>הראשון – השבוע</b>, השני – שבוע הבא, וכן הלאה. מי שלא נבחר יוצא מהסבב.</div>
+        <div className="text-xs text-violet-900 mb-3">לחצו על הילדים לפי הסדר: <b>הראשון – {when}</b>, השני – {daily ? 'מחר' : 'שבוע הבא'}, וכן הלאה. מי שלא נבחר יוצא מהסבב.</div>
         <div className="flex flex-wrap gap-2 mb-3">
           {kids.map((k) => {
             const i = order.indexOf(k.id)
@@ -115,7 +118,7 @@ function RotationEditor({ task }: { task: Task }) {
             )
           })}
         </div>
-        {order.length > 0 && <div className="text-xs text-slate-600 mb-3">{order.map((id, i) => `${weekName(i)}: ${name(id)}`).join(' · ')}</div>}
+        {order.length > 0 && <div className="text-xs text-slate-600 mb-3">{order.map((id, i) => `${turnName(task, i)}: ${name(id)}`).join(' · ')}</div>}
         <div className="flex gap-2">
           <button className="flex-1 rounded-xl bg-violet-600 text-white font-semibold py-2 disabled:opacity-40" disabled={!order.length} onClick={save}>שמירה</button>
           <button className="rounded-xl bg-white border border-slate-200 px-3 py-2 text-sm" onClick={() => setOrder([])}>לנקות</button>
@@ -127,7 +130,18 @@ function RotationEditor({ task }: { task: Task }) {
 
   return (
     <div className="mb-5">
-      <div className="text-sm font-semibold mb-2">★ מי עושה השבוע? <span className="font-normal text-xs text-slate-500">(רק השבוע, הסבב לא משתנה)</span></div>
+      {task.recurrence === 'daily' && (
+        <div className="mb-4">
+          <div className="text-sm font-semibold mb-2">⏱️ מתי מתחלף?</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {([['day', 'כל יום ילד אחר'], ['week', 'אותו ילד כל השבוע']] as const).map(([v, label]) => (
+              <button key={v} onClick={() => update(task, { rotate: v })}
+                className={`rounded-xl py-2 text-sm border-2 ${(daily ? 'day' : 'week') === v ? 'border-violet-500 bg-violet-50 font-bold' : 'border-slate-200 bg-white'}`}>{label}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="text-sm font-semibold mb-2">★ מי עושה {when}? <span className="font-normal text-xs text-slate-500">(רק {when}, הסבב לא משתנה)</span></div>
       <div className="flex flex-wrap gap-2 mb-4">
         {task.assignees.map((id) => {
           const k = kids.find((x) => x.id === id)
@@ -141,13 +155,13 @@ function RotationEditor({ task }: { task: Task }) {
         })}
       </div>
       <div className="flex items-baseline justify-between mb-2">
-        <div className="text-sm font-semibold">🔄 הסבב בשבועות הקרובים</div>
+        <div className="text-sm font-semibold">🔄 הסבב {daily ? 'בימים הקרובים' : 'בשבועות הקרובים'}</div>
         <button onClick={() => setOrder([])} className="text-sm text-violet-700 font-semibold">✏️ לבחור סדר חדש</button>
       </div>
       <div className="grid gap-1">
         {weeks.map((id, i) => (
           <div key={i} className={`flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm ${i === 0 ? 'bg-violet-100 font-semibold' : 'bg-slate-50'}`}>
-            <span className="w-28 text-slate-500">{weekName(i)}</span><span>{i === 0 ? '★ ' : ''}{name(id)}</span>
+            <span className="w-28 text-slate-500">{turnName(task, i)}</span><span>{i === 0 ? '★ ' : ''}{name(id)}</span>
           </div>
         ))}
       </div>
@@ -276,10 +290,10 @@ export function KidBoard({ member, onEdit, onNew, onSwap }: { member: Member; on
       {group('routine', routine)}
       {group('rotation', rotThis, rotOther.length > 0 && (
         <>
-          <div className="text-xs text-slate-500 px-1 mt-1">בסבב, אבל השבוע אצל מישהו אחר:</div>
-          {rotOther.map((t) => row(t, { faded: true, note: <>השבוע אצל <b>{name(owners.get(t.id))}</b>{t.weekOwner?.[weekStart()] ? ' (הוחלף)' : ''}</> }))}
+          <div className="text-xs text-slate-500 px-1 mt-1">בסבב, אבל עכשיו אצל מישהו אחר:</div>
+          {rotOther.map((t) => row(t, { faded: true, note: <>{turnWord(t)} אצל <b>{name(owners.get(t.id))}</b>{t.weekOwner?.[turnKey(t)] ? ' (הוחלף)' : ''}{rotatesDaily(t) ? ' · מתחלף כל יום' : ''}</> }))}
         </>
-      ), 'תורנויות השבוע')}
+      ), 'תורנויות עכשיו')}
       {group('oneoff', oneoff)}
       {group('bounty', bounty)}
       {hw.length > 0 && group('homework', hw)}
@@ -303,7 +317,9 @@ export function TaskGrid({ onEdit, onSwap }: { onEdit: (t: Task) => void; onSwap
   const kids = children(state)
   const toggle = useToggleKid()
   const update = useUpdateTask()
-  const weeks = useMemo(() => upcomingOwners(state, Math.max(kids.length, 1)), [state, kids.length])
+  const n = Math.max(kids.length, 1)
+  const weekly = useMemo(() => upcomingOwners(state, n, 7), [state, n])
+  const daily = useMemo(() => upcomingOwners(state, n, 1), [state, n])
   const [acting, setActing] = useState<Task | null>(null)
   const pots = useMemo(() => new Map(kids.map((k) => [k.id, weekPotential(state, k).total])), [state, kids])
   const cols = `minmax(0, 1fr) repeat(${kids.length}, 2.75rem)`
@@ -313,6 +329,7 @@ export function TaskGrid({ onEdit, onSwap }: { onEdit: (t: Task) => void; onSwap
     const open = t.kind === 'bounty' && !t.assignees.length
     const idx = t.assignees.indexOf(k.id)
     const on = open || idx >= 0
+    const weeks = rotatesDaily(t) ? daily : weekly
     const owner = t.kind === 'rotation' && weeks[0].get(t.id) === k.id
     const next = t.kind === 'rotation' && idx >= 0 ? weeks.findIndex((m) => m.get(t.id) === k.id) : -1
     const label = t.kind === 'rotation' && idx >= 0 ? (owner ? '★' : next > 0 ? String(next + 1) : '•') : on ? '✓' : ''
@@ -321,7 +338,7 @@ export function TaskGrid({ onEdit, onSwap }: { onEdit: (t: Task) => void; onSwap
       : 'bg-white text-slate-300 border-slate-200 border-dashed'
     return (
       <button key={k.id} aria-label={`${t.title} – ${k.name}`}
-        onClick={() => (t.kind === 'rotation' && idx >= 0 ? update(t, { weekOwner: { ...keptWeeks(t), [weekStart()]: k.id } }) : toggle(t, k.id))}
+        onClick={() => (t.kind === 'rotation' && idx >= 0 ? update(t, { weekOwner: { ...keptWeeks(t), [turnKey(t)]: k.id } }) : toggle(t, k.id))}
         className={`h-10 rounded-xl border text-sm font-bold active:scale-95 ${cls}`}>{label}</button>
     )
   }
@@ -330,7 +347,7 @@ export function TaskGrid({ onEdit, onSwap }: { onEdit: (t: Task) => void; onSwap
     <>
       <div className="rounded-2xl bg-white border border-slate-200 p-3 mb-4 text-xs text-slate-600 leading-relaxed">
         <b>שגרה / חד-פעמית / פתוחה:</b> לחיצה על משבצת מוסיפה או מורידה ילד (<b className="text-indigo-700">✓</b> = שלו/שלה, <span className="text-emerald-700">✓ ירוק</span> = פתוחה לכולם).<br />
-        <b>תורנות:</b> <b className="text-violet-700">★</b> = התור השבוע, <b>2</b> = שבוע הבא, <b>3</b> = בעוד שבועיים. לחיצה על ילד = הוא עושה <b>השבוע</b> (רק המשימה הזאת משתנה).
+        <b>תורנות:</b> <b className="text-violet-700">★</b> = התור עכשיו, <b>2</b> = התור הבא, <b>3</b> = אחריו. <b>☀️</b> = מתחלפת כל יום (★ = היום, 2 = מחר), <b>📅</b> = מתחלפת כל שבוע. לחיצה על ילד = התור עובר אליו עכשיו (רק המשימה הזאת משתנה).
         לבחור סדר חדש – לחיצה על שם המשימה.
       </div>
       <div className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur py-2 grid gap-1.5 items-end" style={{ gridTemplateColumns: cols }}>
@@ -351,6 +368,7 @@ export function TaskGrid({ onEdit, onSwap }: { onEdit: (t: Task) => void; onSwap
                   <button onClick={() => setActing(t)} className={`min-w-0 h-10 bg-white rounded-xl border border-slate-200 border-r-4 ${KIND_META[t.kind].tone} px-2 flex items-center gap-1.5 text-right`}>
                     <span>{t.icon}</span>
                     <span className="truncate text-sm font-medium flex-1">{t.title}</span>
+                    {t.kind === 'rotation' && <span className="text-xs shrink-0" title={rotatesDaily(t) ? 'מתחלפת כל יום' : 'מתחלפת כל שבוע'}>{rotatesDaily(t) ? '☀️' : '📅'}</span>}
                     {t.hidden && <span className="text-xs">🙈</span>}
                   </button>
                   {kids.map((k) => cell(t, k))}
@@ -423,7 +441,7 @@ function TaskActions({ task, onClose, onEdit, onSwap }: { task: Task; onClose: (
       <div className="grid grid-cols-4 gap-1.5 mb-3">
         <button className={act} onClick={() => { onClose(); onEdit(task) }}><span className="text-lg">✏️</span>עריכה</button>
         {task.kind === 'rotation' && !task.hidden
-          ? <button className={act} onClick={() => { onClose(); onSwap(task) }}><span className="text-lg">🔄</span>החלפה השבוע</button>
+          ? <button className={act} onClick={() => { onClose(); onSwap(task) }}><span className="text-lg">🔄</span>החלפה {turnWord(task)}</button>
           : <span />}
         {!homework
           ? <button className={act} onClick={() => update(task, { hidden: !task.hidden })}><span className="text-lg">{task.hidden ? '👁️' : '🙈'}</span>{task.hidden ? 'להציג' : 'להסתיר'}</button>

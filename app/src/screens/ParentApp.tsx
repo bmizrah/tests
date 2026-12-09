@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Avatar, BottomNav, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
 import { RemindersBoard } from '../components/Reminders'
-import { HE_DAY_LETTERS, children, daysLabel, homeworkFinished, overdueHomework, rotationOwner, weekStart } from '../lib/game'
+import { HE_DAY_LETTERS, children, daysLabel, homeworkFinished, overdueHomework, rotationOwner, turnKey, turnWord } from '../lib/game'
 import { useStore } from '../store'
 import type { Member, Task, TaskKind } from '../types'
 import { Announcements, Family, KudosInbox } from './Family'
@@ -105,7 +105,7 @@ function Tasks({ member }: { member: Member }) {
     .filter((g) => g.list.length)
 
   const who = (t: Task) => {
-    if (t.kind === 'rotation') return `${t.hidden ? '' : `השבוע: ${name(rotationOwner(state, t) ?? '')}${t.weekOwner?.[weekStart()] ? ' (הוחלף)' : ''} · `}סבב: ${t.assignees.map(name).join(' ← ')}`
+    if (t.kind === 'rotation') return `${t.hidden ? '' : `${turnWord(t)}: ${name(rotationOwner(state, t) ?? '')}${t.weekOwner?.[turnKey(t)] ? ' (הוחלף)' : ''} · `}סבב: ${t.assignees.map(name).join(' ← ')}`
     if (t.kind === 'bounty') return t.assignees.length ? t.assignees.map(name).join(', ') : 'פתוח לכולם'
     return t.assignees.length === kids.length ? 'כל הילדים' : t.assignees.map(name).join(', ')
   }
@@ -346,10 +346,11 @@ function Library({ onPick }: { onPick: (item: LibraryItem) => void }) {
   )
 }
 
-/** Swap a rotation chore to another child for this week only – the rotation itself stays. */
+/** Swap a rotation chore to another child for this turn only (today / this week) – the rotation itself stays. */
 function SwapSheet({ task, onClose }: { task: Task; onClose: () => void }) {
   const { state, dispatch } = useStore()
-  const ws = weekStart()
+  const ws = turnKey(task)
+  const when = turnWord(task)
   const owner = rotationOwner(state, task)
   const kids = task.assignees.map((id) => state.members.find((m) => m.id === id)!).filter(Boolean)
   const save = (id: string | null) => {
@@ -358,8 +359,8 @@ function SwapSheet({ task, onClose }: { task: Task; onClose: () => void }) {
     onClose()
   }
   return (
-    <Sheet open onClose={onClose} title={`🔄 ${task.title} – השבוע`}>
-      <p className="text-sm text-slate-600 mb-3">מי עושה את זה השבוע? רק לשבוע הזה – משבוע הבא הסבב ממשיך כרגיל.</p>
+    <Sheet open onClose={onClose} title={`🔄 ${task.title} – ${when}`}>
+      <p className="text-sm text-slate-600 mb-3">מי עושה את זה {when}? רק {when === 'היום' ? 'להיום – ממחר' : 'לשבוע הזה – משבוע הבא'} הסבב ממשיך כרגיל.</p>
       <div className="grid gap-2 mb-4">
         {kids.map((k) => (
           <button key={k.id} onClick={() => save(k.id)}

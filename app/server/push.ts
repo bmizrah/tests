@@ -10,7 +10,7 @@
  */
 import webpush from 'web-push'
 import { kvGet, kvSet } from './db'
-import { addDays, dayKey, tasksFor, weekSummary } from '../src/lib/game'
+import { addDays, dayKey, tasksFor, turnWord, weekSummary } from '../src/lib/game'
 import { badgesOf } from '../src/lib/badges'
 import { dayActivities, missingRides, rideLabel } from '../src/lib/schedule'
 import type { AppState, Member } from '../src/types'
@@ -151,14 +151,17 @@ export function afterAction(prev: AppState, next: AppState) {
   }
   // 🔄 swaps between siblings
   const title = (id?: string) => next.tasks.find((t) => t.id === id)?.title ?? ''
+  const when = (id: string) => { const t = next.tasks.find((x) => x.id === id); return t ? turnWord(t) : 'השבוע' }
   for (const r of newOnes(prev.swaps, next.swaps)) {
-    out.push([[r.to], 'mine', { title: `🔄 ${name(r.from)} מבקש/ת להחליף איתך`, body: r.backTaskId ? `את/ה: ${title(r.taskId)} · ${name(r.from)}: ${title(r.backTaskId)} – רק השבוע` : `לעשות במקומו/ה השבוע: ${title(r.taskId)}`, tag: `swap-${r.id}` }])
+    const w = when(r.taskId)
+    out.push([[r.to], 'mine', { title: `🔄 ${name(r.from)} מבקש/ת להחליף איתך`, body: r.backTaskId ? `את/ה: ${title(r.taskId)} · ${name(r.from)}: ${title(r.backTaskId)} – רק ${w}` : `לעשות במקומו/ה ${w}: ${title(r.taskId)}`, tag: `swap-${r.id}` }])
   }
   for (const r of changed(prev.swaps, next.swaps, (x) => x.status === 'open', (x) => x.status === 'accepted' || x.status === 'declined')) {
+    const w = when(r.taskId)
     out.push([[r.from], 'mine', r.status === 'accepted'
-      ? { title: `🔄 ${name(r.to)} הסכים/ה!`, body: r.backTaskId ? `השבוע את/ה: ${title(r.backTaskId)}` : `${title(r.taskId)} – השבוע אצל ${name(r.to)}`, tag: `swap-${r.id}` }
-      : { title: `🔄 ${name(r.to)} לא יכול/ה להחליף השבוע`, body: title(r.taskId), tag: `swap-${r.id}` }])
-    if (r.status === 'accepted') out.push([parents, 'family', { title: `🔄 ${name(r.from)} ו${name(r.to)} החליפו השבוע`, body: r.backTaskId ? `${title(r.taskId)} ⇄ ${title(r.backTaskId)}` : `${title(r.taskId)} → ${name(r.to)}`, tag: `swap-${r.id}` }])
+      ? { title: `🔄 ${name(r.to)} הסכים/ה!`, body: r.backTaskId ? `${w} את/ה: ${title(r.backTaskId)}` : `${title(r.taskId)} – ${w} אצל ${name(r.to)}`, tag: `swap-${r.id}` }
+      : { title: `🔄 ${name(r.to)} לא יכול/ה להחליף ${w}`, body: title(r.taskId), tag: `swap-${r.id}` }])
+    if (r.status === 'accepted') out.push([parents, 'family', { title: `🔄 ${name(r.from)} ו${name(r.to)} החליפו ${w}`, body: r.backTaskId ? `${title(r.taskId)} ⇄ ${title(r.backTaskId)}` : `${title(r.taskId)} → ${name(r.to)}`, tag: `swap-${r.id}` }])
   }
 
   // 🏅 a new badge

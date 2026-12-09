@@ -30,6 +30,18 @@ export function weekIndex(d = clockDate()): number {
   return Math.floor((parseDay(weekStart(d)).getTime() - epoch.getTime()) / (7 * 864e5))
 }
 
+/** Whole days since the same fixed Sunday – daily chores rotate by it. */
+export function dayIndex(d = clockDate()): number {
+  return Math.round((parseDay(dayKey(d)).getTime() - new Date(2024, 0, 7).getTime()) / 864e5)
+}
+
+/** A rotation chore that changes hands every day (daily tasks, unless a parent chose "one child all week"). */
+export const rotatesDaily = (t: Task) => t.kind === 'rotation' && t.recurrence === 'daily' && t.rotate !== 'week'
+/** The key of a rotation "turn": the day for daily-rotating chores, the week (its Sunday) for the rest. Swaps are stored under it. */
+export const turnKey = (t: Task, d = clockDate()) => (rotatesDaily(t) ? dayKey(d) : weekStart(d))
+/** "היום" / "השבוע" – for texts about a turn. */
+export const turnWord = (t: Task) => (rotatesDaily(t) ? 'היום' : 'השבוע')
+
 export function daysUntil(key: string, today = dayKey()): number {
   return Math.round((parseDay(key).getTime() - parseDay(today).getTime()) / 864e5)
 }
@@ -46,39 +58,40 @@ export function periodKey(task: Task, d = clockDate()): string {
 }
 
 /**
- * Who owns each rotation chore this week, balanced by what the chores are worth:
- * chores are handed out biggest first (a daily chore is worth its points × the days it shows up),
- * each to the child in its order – starting from this week's turn – who has the fewest
- * rotation coins so far this week. A chore already done (or waiting for approval) this
- * period stays with whoever did it.
+ * Who owns each rotation chore on this day, balanced by what the chores are worth (decision 17):
+ * chores are handed out biggest first, each to the child in its order – starting from this turn – who has the
+ * fewest rotation coins so far in the same turn. Weekly-rotating chores are balanced over the week (a daily one
+ * counts its points × the days it shows up); daily-rotating chores are balanced among themselves for that day.
+ * A chore already done (or waiting for approval) this period stays with whoever did it.
  */
 export function rotationOwners(state: AppState, d = clockDate()): Map<string, string> {
   const owners = new Map<string, string>()
-  const load = new Map<string, number>()
-  const week = weekIndex(d)
-  const ws = weekStart(d)
-  const worth = (t: Task, id: string) => taskPoints(t, id) * (t.recurrence === 'daily' ? (t.days?.length || 7) : 1)
+  const worth = (t: Task, id: string) => taskPoints(t, id) * (t.recurrence === 'daily' && !rotatesDaily(t) ? (t.days?.length || 7) : 1)
   const maxWorth = (t: Task) => Math.max(...t.assignees.map((id) => worth(t, id)))
   const rotations = state.tasks
     .filter((t) => t.active && !t.hidden && t.kind === 'rotation' && t.assignees.length)
     .sort((a, b) => maxWorth(b) - maxWorth(a))
-  for (const task of rotations) {
-    const n = task.assignees.length
-    let owner = currentCompletion(state, task, undefined, d)?.memberId
-    if (!owner) {
-      let best = Infinity
-      for (let i = 0; i < n; i++) {
-        const id = task.assignees[(week + i) % n]
-        const l = load.get(id) ?? 0
-        if (l < best) { best = l; owner = id }
+  for (const daily of [false, true]) {
+    const load = new Map<string, number>()
+    const turn = daily ? dayIndex(d) : weekIndex(d)
+    for (const task of rotations.filter((t) => rotatesDaily(t) === daily)) {
+      const n = task.assignees.length
+      let owner = currentCompletion(state, task, undefined, d)?.memberId
+      if (!owner) {
+        let best = Infinity
+        for (let i = 0; i < n; i++) {
+          const id = task.assignees[(turn + i) % n]
+          const l = load.get(id) ?? 0
+          if (l < best) { best = l; owner = id }
+        }
       }
+      owners.set(task.id, owner!)
+      load.set(owner!, (load.get(owner!) ?? 0) + worth(task, owner!))
     }
-    owners.set(task.id, owner!)
-    load.set(owner!, (load.get(owner!) ?? 0) + worth(task, owner!))
   }
-  // A parent's swap for this week moves only that chore (unless someone already did it).
+  // A swap for this turn (a parent's, or between siblings) moves only that chore (unless someone already did it).
   for (const task of rotations) {
-    const forced = task.weekOwner?.[ws]
+    const forced = task.weekOwner?.[turnKey(task, d)]
     if (forced && task.assignees.includes(forced) && !currentCompletion(state, task, undefined, d)) owners.set(task.id, forced)
   }
   return owners
@@ -162,15 +175,20 @@ export const daysLabel = (task: Task) => (task.days?.length && task.days.length 
  */
 export function weekPotential(state: AppState, member: Member, d = clockDate()) {
   const owners = rotationOwners(state, d)
+  const days = Array.from({ length: 7 }, (_, i) => parseDay(addDays(weekStart(d), i)))
+  const dayOwners = days.map((x) => rotationOwners(state, x))
   let total = 0
   const items: { task: Task; perWeek: number; times: number }[] = []
   for (const task of state.tasks) {
     if (!task.active || task.hidden) continue
-    const mine = task.kind === 'rotation' ? owners.get(task.id) === member.id
+    const mine = task.kind === 'rotation' ? (rotatesDaily(task) ? dayOwners.some((o, i) => onDay(task, days[i]) && o.get(task.id) === member.id) : owners.get(task.id) === member.id)
       : (task.kind === 'routine' || task.kind === 'oneoff') && task.assignees.includes(member.id)
     if (!mine) continue
     if (task.kind === 'oneoff' && currentCompletion(state, task, member.id, d)?.status === 'approved') continue
-    const times = task.recurrence === 'daily' ? (task.days?.length || 7) : 1
+    const times = task.kind === 'rotation' && rotatesDaily(task)
+      ? dayOwners.filter((o, i) => onDay(task, days[i]) && o.get(task.id) === member.id).length
+      : task.recurrence === 'daily' ? (task.days?.length || 7) : 1
+
     const perWeek = taskPoints(task, member.id) * times
     total += perWeek
     items.push({ task, perWeek, times })

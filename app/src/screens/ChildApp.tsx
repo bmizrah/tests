@@ -126,7 +126,7 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
               <div className="grid gap-2">{lists.routine.length ? lists.routine.map(card) : <Empty>אין משימות שגרה</Empty>}</div>
             </Section>
             <Section title="התורנויות שלי">
-              <div className="grid gap-2">{lists.chores.length ? lists.chores.map(card) : <Empty>אין תורנויות השבוע 🎉</Empty>}</div>
+              <div className="grid gap-2">{lists.chores.length ? lists.chores.map(card) : <Empty>אין תורנויות כרגע 🎉</Empty>}</div>
             </Section>
             {lists.bounties.length > 0 && (
               <Section title="🎯 משימות פתוחות" aside="הראשון שלוקח – זוכה">

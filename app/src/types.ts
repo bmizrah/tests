@@ -123,6 +123,8 @@ export interface Task {
   days?: number[]
   /** Rotation: a parent's swap for one week – week start (YYYY-MM-DD) → child who does it that week. */
   weekOwner?: Record<string, string>
+  /** Rotation of a daily task: 'day' (default) = a different child every day, 'week' = one child all week. Weekly tasks always rotate by week. */
+  rotate?: 'day' | 'week'
   createdBy: string
   createdAt: number
 }
