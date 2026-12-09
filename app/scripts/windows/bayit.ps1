@@ -19,20 +19,49 @@ function Get-Task { Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyC
 function Test-Admin {
   ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
+# Runs one command of this script as administrator (Windows shows a "Yes / No" prompt) and waits for it.
+function Invoke-Elevated($cmd) {
+  Say 'Windows will ask for permission to do this - click Yes.' 'Yellow'
+  try {
+    $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -WindowStyle Hidden `
+      -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $cmd"
+    return $p.ExitCode
+  } catch {
+    Say 'Administrator permission was not given.' 'Red'
+    return 1
+  }
+}
 function Get-ServerPid {
   $c = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($c) { return $c.OwningProcess } else { return $null }
 }
 
 function Stop-Server {
-  if (Get-Task) { Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue }
+  $wasRunning = [bool](Get-ServerPid)
+  $t = Get-Task
+  if ($t -and $t.State -eq 'Running') {
+    # The task ends the server itself - this works without administrator once install gave this user permission.
+    try {
+      Stop-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+      for ($i = 0; $i -lt 10 -and (Get-ServerPid); $i++) { Start-Sleep -Seconds 1 }
+    } catch { }
+  }
   $id = Get-ServerPid
   if ($id) {
     $p = Get-Process -Id $id -ErrorAction SilentlyContinue
     if ($p -and $p.ProcessName -ne 'node') { Say "Port $Port is used by '$($p.ProcessName)' (not node) - not stopping it." 'Yellow'; return }
-    Stop-Process -Id $id -Force
+    try { Stop-Process -Id $id -Force -ErrorAction Stop }
+    catch {
+      # A server started by the boot task runs in another Windows session: stopping it directly needs administrator.
+      if (Test-Admin) { throw }
+      Invoke-Elevated 'stop' | Out-Null
+    }
+    for ($i = 0; $i -lt 6 -and (Get-ServerPid); $i++) { Start-Sleep -Milliseconds 500 }
+    if (Get-ServerPid) { Say 'Could not stop the server.' 'Red'; exit 1 }
     Say 'Server stopped.' 'Green'
-  } else { Say 'Server was not running.' }
+  }
+  elseif ($wasRunning) { Say 'Server stopped.' 'Green' }
+  else { Say 'Server was not running.' }
   Start-Sleep -Seconds 1
 }
 
@@ -41,11 +70,13 @@ function Start-Server {
   if (-not (Test-Path (Join-Path $App 'dist-server\main.js'))) { Say 'Not built yet - run update.cmd first.' 'Red'; exit 1 }
   if (-not (Test-Path (Join-Path $DataDir 'config.json'))) { Say 'Family code not set - run: npm.cmd run setup' 'Red'; exit 1 }
   if (Get-Task) {
-    try { Start-ScheduledTask -TaskName $TaskName }
+    try { Start-ScheduledTask -TaskName $TaskName -ErrorAction Stop }
     catch {
-      Say "Could not start the automatic-start task: $($_.Exception.Message)" 'Red'
-      Say 'Try again as administrator (right-click the file -> Run as administrator), or restart the computer.' 'Yellow'
-      exit 1
+      if (Test-Admin) {
+        Say "Could not start the automatic-start task: $($_.Exception.Message)" 'Red'
+        exit 1
+      }
+      Invoke-Elevated 'start' | Out-Null
     }
   }
   else {
@@ -81,6 +112,15 @@ switch ($Command) {
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger @($atBoot, $atLogon) -Settings $settings -Principal $principal `
       -Description 'Bayit family server (port 8787)' -Force | Out-Null
     Say 'Automatic start installed: the server starts by itself when the computer boots, even before anyone signs in.' 'Green'
+    # Let this user (not only administrators) start and stop the task, so restart.cmd and update.cmd work without a prompt.
+    try {
+      $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+      $svc = New-Object -ComObject 'Schedule.Service'
+      $svc.Connect()
+      $svc.GetFolder('\').GetTask($TaskName).SetSecurityDescriptor("D:(A;;FA;;;BA)(A;;FA;;;SY)(A;;FA;;;$sid)", 0)
+    } catch {
+      Say "Note: could not give this user permission on the task ($($_.Exception.Message)). Updates will ask for administrator permission." 'Yellow'
+    }
     Stop-Server
     Start-Server
     Say 'You can close any old "npm start" window now.' 'Cyan'
