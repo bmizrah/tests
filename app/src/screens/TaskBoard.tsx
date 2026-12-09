@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Avatar, Sheet, btnGhost } from '../components/ui'
 import { RemindersBoard } from '../components/Reminders'
-import { children, currentCompletion, daysLabel, homeworkFinished, rotationOwners, taskPoints, tasksFor, weekPotential, weekStart } from '../lib/game'
+import { children, currentCompletion, daysLabel, homeworkFinished, rotationOwners, taskPoints, tasksFor, weekIndex, weekPotential, weekStart } from '../lib/game'
+import { clockNow } from '../lib/clock'
 import { useStore } from '../store'
 import type { AppState, Member, Task, TaskKind } from '../types'
 
@@ -33,14 +34,125 @@ function nextAssignees(task: Task, kidId: string, kids: Member[]): string[] | st
   return next
 }
 
-function useToggleKid() {
+/** Who does each rotation chore this week and in the coming weeks (0 = this week). */
+export function upcomingOwners(state: AppState, weeks: number) {
+  return Array.from({ length: weeks }, (_, i) => rotationOwners(state, new Date(clockNow() + i * 7 * 864e5)))
+}
+
+/** Swaps for future weeks only (old ones are dropped). */
+const keptWeeks = (t: Task) => Object.fromEntries(Object.entries(t.weekOwner ?? {}).filter(([w]) => w > weekStart()))
+
+/**
+ * Change a task without surprises: rotation chores are balanced against each other, so changing one could
+ * move this week's ★ on others. This week's owners are kept (a one-week swap); from next week the order applies.
+ */
+function useUpdateTask() {
   const { state, dispatch } = useStore()
+  return (task: Task, patch: Partial<Task>) => {
+    const ws = weekStart()
+    const before = rotationOwners(state)
+    const after = rotationOwners({ ...state, tasks: state.tasks.map((t) => (t.id === task.id ? { ...t, ...patch } : t)) })
+    dispatch({ type: 'updateTask', taskId: task.id, patch })
+    for (const t of state.tasks) {
+      const t2 = t.id === task.id ? { ...t, ...patch } : t
+      if (!t2.active || t2.hidden || t2.kind !== 'rotation' || (t.id === task.id && patch.weekOwner)) continue
+      const was = before.get(t.id)
+      if (!was || after.get(t.id) === was || !t2.assignees.includes(was)) continue
+      dispatch({ type: 'updateTask', taskId: t.id, patch: { weekOwner: { ...keptWeeks(t2), [ws]: was } } })
+    }
+  }
+}
+
+function useToggleKid() {
+  const { state } = useStore()
+  const update = useUpdateTask()
   const kids = children(state)
   return (task: Task, kidId: string) => {
     const next = nextAssignees(task, kidId, kids)
     if (typeof next === 'string') { alert(next); return }
-    dispatch({ type: 'updateTask', taskId: task.id, patch: { assignees: next } })
+    update(task, { assignees: next })
   }
+}
+
+const WEEK_NAMES = ['השבוע', 'שבוע הבא', 'בעוד שבועיים', 'בעוד 3 שבועות', 'בעוד 4 שבועות', 'בעוד 5 שבועות']
+const weekName = (i: number) => WEEK_NAMES[i] ?? `בעוד ${i} שבועות`
+
+/** 🔄 A rotation: who does it this week, the coming weeks, and a new order by tapping the children one after another. */
+function RotationEditor({ task }: { task: Task }) {
+  const { state } = useStore()
+  const update = useUpdateTask()
+  const kids = children(state)
+  const [order, setOrder] = useState<string[] | null>(null)
+  const weeks = upcomingOwners(state, Math.max(task.assignees.length, 1)).map((m) => m.get(task.id))
+  const name = (id?: string) => state.members.find((m) => m.id === id)?.name ?? ''
+  const setThisWeek = (id: string) => update(task, { weekOwner: { ...keptWeeks(task), [weekStart()]: id } })
+  const save = () => {
+    if (!order?.length) return
+    // Stored so that the natural turn this week is the first one tapped, next week the second…
+    const w = weekIndex()
+    const arr: string[] = new Array(order.length)
+    order.forEach((id, i) => { arr[(w + i) % order.length] = id })
+    update(task, { assignees: arr, weekOwner: { ...keptWeeks(task), [weekStart()]: order[0] } })
+    setOrder(null)
+  }
+  const chip = 'flex items-center gap-2 rounded-full pl-3 pr-1 py-1 border-2'
+
+  if (order) {
+    return (
+      <div className="mb-5 rounded-2xl bg-violet-50 border border-violet-200 p-3">
+        <div className="text-sm font-semibold mb-1">✏️ סדר חדש</div>
+        <div className="text-xs text-violet-900 mb-3">לחצו על הילדים לפי הסדר: <b>הראשון – השבוע</b>, השני – שבוע הבא, וכן הלאה. מי שלא נבחר יוצא מהסבב.</div>
+        <div className="flex flex-wrap gap-2 mb-3">
+          {kids.map((k) => {
+            const i = order.indexOf(k.id)
+            return (
+              <button key={k.id} onClick={() => setOrder(i >= 0 ? order.filter((x) => x !== k.id) : [...order, k.id])}
+                className={`${chip} ${i >= 0 ? 'border-violet-500 bg-white' : 'border-slate-200 bg-white/60 opacity-60'}`}>
+                <Avatar member={k} size="sm" />
+                <span className="text-sm">{k.name}</span>
+                {i >= 0 && <span className="w-6 h-6 rounded-full bg-violet-600 text-white text-xs font-bold flex items-center justify-center">{i === 0 ? '★' : i + 1}</span>}
+              </button>
+            )
+          })}
+        </div>
+        {order.length > 0 && <div className="text-xs text-slate-600 mb-3">{order.map((id, i) => `${weekName(i)}: ${name(id)}`).join(' · ')}</div>}
+        <div className="flex gap-2">
+          <button className="flex-1 rounded-xl bg-violet-600 text-white font-semibold py-2 disabled:opacity-40" disabled={!order.length} onClick={save}>שמירה</button>
+          <button className="rounded-xl bg-white border border-slate-200 px-3 py-2 text-sm" onClick={() => setOrder([])}>לנקות</button>
+          <button className="rounded-xl bg-white border border-slate-200 px-3 py-2 text-sm" onClick={() => setOrder(null)}>ביטול</button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="mb-5">
+      <div className="text-sm font-semibold mb-2">★ מי עושה השבוע? <span className="font-normal text-xs text-slate-500">(רק השבוע, הסבב לא משתנה)</span></div>
+      <div className="flex flex-wrap gap-2 mb-4">
+        {task.assignees.map((id) => {
+          const k = kids.find((x) => x.id === id)
+          if (!k) return null
+          const on = weeks[0] === id
+          return (
+            <button key={id} onClick={() => setThisWeek(id)} className={`${chip} ${on ? 'border-violet-600 bg-violet-600 text-white' : 'border-slate-200 bg-white'}`}>
+              <Avatar member={k} size="sm" /><span className="text-sm">{k.name}{on ? ' ★' : ''}</span>
+            </button>
+          )
+        })}
+      </div>
+      <div className="flex items-baseline justify-between mb-2">
+        <div className="text-sm font-semibold">🔄 הסבב בשבועות הקרובים</div>
+        <button onClick={() => setOrder([])} className="text-sm text-violet-700 font-semibold">✏️ לבחור סדר חדש</button>
+      </div>
+      <div className="grid gap-1">
+        {weeks.map((id, i) => (
+          <div key={i} className={`flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm ${i === 0 ? 'bg-violet-100 font-semibold' : 'bg-slate-50'}`}>
+            <span className="w-28 text-slate-500">{weekName(i)}</span><span>{i === 0 ? '★ ' : ''}{name(id)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 function kindPatch(task: Task, kind: TaskKind, kids: Member[]): Partial<Task> {
@@ -190,7 +302,8 @@ export function TaskGrid({ onEdit, onSwap }: { onEdit: (t: Task) => void; onSwap
   const { state } = useStore()
   const kids = children(state)
   const toggle = useToggleKid()
-  const owners = useMemo(() => rotationOwners(state), [state])
+  const update = useUpdateTask()
+  const weeks = useMemo(() => upcomingOwners(state, Math.max(kids.length, 1)), [state, kids.length])
   const [acting, setActing] = useState<Task | null>(null)
   const pots = useMemo(() => new Map(kids.map((k) => [k.id, weekPotential(state, k).total])), [state, kids])
   const cols = `minmax(0, 1fr) repeat(${kids.length}, 2.75rem)`
@@ -200,13 +313,15 @@ export function TaskGrid({ onEdit, onSwap }: { onEdit: (t: Task) => void; onSwap
     const open = t.kind === 'bounty' && !t.assignees.length
     const idx = t.assignees.indexOf(k.id)
     const on = open || idx >= 0
-    const owner = t.kind === 'rotation' && owners.get(t.id) === k.id
-    const label = t.kind === 'rotation' && idx >= 0 ? (owner ? '★' : String(idx + 1)) : on ? '✓' : ''
+    const owner = t.kind === 'rotation' && weeks[0].get(t.id) === k.id
+    const next = t.kind === 'rotation' && idx >= 0 ? weeks.findIndex((m) => m.get(t.id) === k.id) : -1
+    const label = t.kind === 'rotation' && idx >= 0 ? (owner ? '★' : next > 0 ? String(next + 1) : '•') : on ? '✓' : ''
     const cls = owner ? 'bg-violet-600 text-white border-violet-600'
       : on ? (open ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-indigo-100 text-indigo-800 border-indigo-300')
       : 'bg-white text-slate-300 border-slate-200 border-dashed'
     return (
-      <button key={k.id} onClick={() => toggle(t, k.id)} aria-label={`${t.title} – ${k.name}`}
+      <button key={k.id} aria-label={`${t.title} – ${k.name}`}
+        onClick={() => (t.kind === 'rotation' && idx >= 0 ? update(t, { weekOwner: { ...keptWeeks(t), [weekStart()]: k.id } }) : toggle(t, k.id))}
         className={`h-10 rounded-xl border text-sm font-bold active:scale-95 ${cls}`}>{label}</button>
     )
   }
@@ -214,9 +329,9 @@ export function TaskGrid({ onEdit, onSwap }: { onEdit: (t: Task) => void; onSwap
   return (
     <>
       <div className="rounded-2xl bg-white border border-slate-200 p-3 mb-4 text-xs text-slate-600 leading-relaxed">
-        לחיצה על משבצת מוסיפה או מורידה ילד מהמשימה. <b className="text-indigo-700">✓</b> = שלו/שלה ·
-        בתורנות: <b>1, 2, 3</b> = הסדר בסבב, <b className="text-violet-700">★</b> = התור שלו/שלה השבוע ·
-        <span className="text-emerald-700"> ✓ ירוק</span> = פתוחה לכולם. לחיצה על שם המשימה – עוד אפשרויות.
+        <b>שגרה / חד-פעמית / פתוחה:</b> לחיצה על משבצת מוסיפה או מורידה ילד (<b className="text-indigo-700">✓</b> = שלו/שלה, <span className="text-emerald-700">✓ ירוק</span> = פתוחה לכולם).<br />
+        <b>תורנות:</b> <b className="text-violet-700">★</b> = התור השבוע, <b>2</b> = שבוע הבא, <b>3</b> = בעוד שבועיים. לחיצה על ילד = הוא עושה <b>השבוע</b> (רק המשימה הזאת משתנה).
+        לבחור סדר חדש – לחיצה על שם המשימה.
       </div>
       <div className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur py-2 grid gap-1.5 items-end" style={{ gridTemplateColumns: cols }}>
         <span />
@@ -260,8 +375,8 @@ function TaskActions({ task, onClose, onEdit, onSwap }: { task: Task; onClose: (
   const { state, dispatch } = useStore()
   const kids = children(state)
   const toggle = useToggleKid()
+  const update = useUpdateTask()
   const [confirmDel, setConfirmDel] = useState(false)
-  const owner = task.kind === 'rotation' ? rotationOwners(state).get(task.id) : undefined
   const open = task.kind === 'bounty' && !task.assignees.length
   const homework = task.kind === 'homework'
   const act = 'rounded-xl border border-slate-200 bg-white py-2.5 text-sm font-medium active:scale-[.98] flex flex-col items-center gap-0.5'
@@ -269,9 +384,10 @@ function TaskActions({ task, onClose, onEdit, onSwap }: { task: Task; onClose: (
     <Sheet open onClose={onClose} title={`${task.icon} ${task.title}`}>
       <div className="text-sm text-slate-500 -mt-2 mb-4">{KIND_META[task.kind].icon} {KIND_META[task.kind].label} · {freqLabel(task)}{task.hidden ? ' · 🙈 מוסתרת' : ''}</div>
 
-      {!homework && (
+      {task.kind === 'rotation' && <RotationEditor task={task} />}
+      {!homework && task.kind !== 'rotation' && (
         <div className="mb-5">
-          <div className="text-sm font-semibold mb-2">{task.kind === 'rotation' ? '👥 מי בסבב (לפי הסדר)' : task.kind === 'bounty' ? '👥 למי פתוחה' : '👥 של מי'}</div>
+          <div className="text-sm font-semibold mb-2">{task.kind === 'bounty' ? '👥 למי פתוחה' : '👥 של מי'}</div>
           <div className="flex flex-wrap gap-2">
             {kids.map((k) => {
               const idx = task.assignees.indexOf(k.id)
@@ -280,13 +396,12 @@ function TaskActions({ task, onClose, onEdit, onSwap }: { task: Task; onClose: (
                 <button key={k.id} onClick={() => toggle(task, k.id)}
                   className={`flex items-center gap-2 rounded-full pl-3 pr-1 py-1 border-2 ${on ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200 opacity-60'}`}>
                   <Avatar member={k} size="sm" />
-                  <span className="text-sm">{k.name}{task.kind === 'rotation' && idx >= 0 ? ` · ${idx + 1}` : ''}{owner === k.id ? ' ★' : ''}</span>
+                  <span className="text-sm">{k.name}</span>
                 </button>
               )
             })}
           </div>
           {open && <div className="text-xs text-emerald-700 mt-1.5">פתוחה לכל הילדים</div>}
-          {task.kind === 'rotation' && owner && <div className="text-xs text-violet-700 mt-1.5">★ השבוע אצל {state.members.find((m) => m.id === owner)?.name}</div>}
         </div>
       )}
 
@@ -295,7 +410,7 @@ function TaskActions({ task, onClose, onEdit, onSwap }: { task: Task; onClose: (
           <div className="text-sm font-semibold mb-2">🔀 סוג המשימה</div>
           <div className="grid grid-cols-4 gap-1.5">
             {(['routine', 'rotation', 'oneoff', 'bounty'] as TaskKind[]).map((k) => (
-              <button key={k} onClick={() => dispatch({ type: 'updateTask', taskId: task.id, patch: kindPatch(task, k, kids) })}
+              <button key={k} onClick={() => update(task, kindPatch(task, k, kids))}
                 className={`rounded-xl py-2 text-xs border-2 flex flex-col items-center ${task.kind === k ? 'border-indigo-500 bg-indigo-50 font-bold' : 'border-slate-200 bg-white'}`}>
                 <span className="text-lg">{KIND_META[k].icon}</span>{KIND_META[k].label}
               </button>
@@ -311,7 +426,7 @@ function TaskActions({ task, onClose, onEdit, onSwap }: { task: Task; onClose: (
           ? <button className={act} onClick={() => { onClose(); onSwap(task) }}><span className="text-lg">🔄</span>החלפה השבוע</button>
           : <span />}
         {!homework
-          ? <button className={act} onClick={() => dispatch({ type: 'updateTask', taskId: task.id, patch: { hidden: !task.hidden } })}><span className="text-lg">{task.hidden ? '👁️' : '🙈'}</span>{task.hidden ? 'להציג' : 'להסתיר'}</button>
+          ? <button className={act} onClick={() => update(task, { hidden: !task.hidden })}><span className="text-lg">{task.hidden ? '👁️' : '🙈'}</span>{task.hidden ? 'להציג' : 'להסתיר'}</button>
           : <span />}
         {confirmDel
           ? <button className={`${act} bg-rose-600 text-white border-rose-600`} onClick={() => { dispatch({ type: 'archiveTask', taskId: task.id }); onClose() }}><span className="text-lg">🗑️</span>בטוח?</button>
