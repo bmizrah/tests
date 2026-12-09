@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { earnedBadges } from '../lib/badges'
 import { PushSettings } from '../components/PushSettings'
+import { GamesEntry } from '../games/GamesHub'
 import { Avatar, Bar, Empty, Field, Section, Sheet, btnGhost, btnPrimary, inputCls, pal, palette } from '../components/ui'
 import { IconPicker } from '../components/IconPicker'
 import { children, coinsOf, goalProgress, levelInfo, levelTitle, streakOf, weekCompare, xpOf } from '../lib/game'
@@ -35,6 +36,7 @@ export function Family({ member, parent }: { member: Member; parent: boolean }) 
     <div>
       {!parent && <PushSettings member={member} />}
       <Announcements member={member} parent={parent} onAdd={() => setAnnounceOpen(true)} all />
+      <GamesEntry member={member} />
 
       {/* 🎯 the family goal */}
       <div className="rounded-3xl p-5 mb-6 text-white bg-gradient-to-br from-cyan-500 to-blue-700 shadow-lg relative overflow-hidden">

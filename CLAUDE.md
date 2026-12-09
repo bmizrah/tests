@@ -24,6 +24,7 @@ The user is new to Claude Code: explain steps simply, in Hebrew, one step at a t
   - `agePack.ts` – age-appropriate task pack parents can add
   - `components/Reminders.tsx` – 📌 reminders for children (no coins; `state.reminders`): parents in "משימות ופרסים", kids on top of home
   - `taskLibrary.ts` – parents' library of ready-made chores/routines (category, age, [teen,kid] points); used ones marked, no duplicates
+  - `games/` – 🎮 games room (Family tab): `checkers.ts`, `fourRow.ts` = pure rules + computer player (alpha-beta, time-limited); `shell.tsx` = setup, frame, players, result, personal records (localStorage)
   - `screens/TaskBoard.tsx` – parents' task board: per child (`KidBoard`), all children grid (`TaskGrid`), quick actions sheet
   - `screens/` – ChildApp (kid/teen skins), ParentApp, Family, Shopping, Wallet (kid money + parent wallets), Settings (parents), Rewards (parent tab "משימות ופרסים" → 🎁)
 - `app/server` – Node (≥22.13) HTTP server: SQLite (`node:sqlite`) in `app/data`, Server-Sent Events for live sync, family code + parent PIN auth, daily Shufersal catalog sync
