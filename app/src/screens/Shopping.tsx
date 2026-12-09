@@ -112,7 +112,7 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
   const unpriced = items.filter((i) => i.price === undefined).length
   const tabs: { id: View; label: string }[] = [
     { id: 'list', label: `📝 הרשימה${items.length ? ` (${items.length})` : ''}` },
-    { id: 'ideas', label: '💡 רעיונות' },
+    { id: 'ideas', label: '⚡ הוספה מהירה' },
     ...(isParent ? [{ id: 'history' as View, label: '📊 היסטוריה' }] : []),
   ]
 
@@ -272,7 +272,7 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
                   {isParent && missingFromBasket.length > 0 && (
                     <button className={`${btnPrimary} w-full mb-2`} onClick={() => missingFromBasket.forEach((b) => add(b))}>🧺 להוסיף את הסל הקבוע ({missingFromBasket.length})</button>
                   )}
-                  <button className={`${btnGhost} w-full`} onClick={() => setView('ideas')}>💡 לרעיונות ומבצעים</button>
+                  <button className={`${btnGhost} w-full`} onClick={() => setView('ideas')}>⚡ הוספה מהירה ומבצעים</button>
                 </div>
               ) : (
                 <div className="grid gap-2">
@@ -294,6 +294,7 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
 
       {view === 'ideas' && (
         <>
+          <p className="text-sm text-slate-500 mb-4 px-1">מוצרים שאתם קונים בדרך כלל, מבצעים וקופונים – לחיצה על + מוסיפה לרשימה בלי לחפש.</p>
           {isParent && (
             <Section title="🧺 הסל הקבוע" aside={basket.length ? `${basket.length} מוצרים` : undefined}>
               {basket.length === 0 ? (
@@ -398,7 +399,7 @@ export function Shopping({ member, isParent }: { member: Member; isParent: boole
               )}
             </Section>
           )}
-          {!suggested.length && !others.length && !deals.length && !isParent && <Empty>עוד אין רעיונות – הם מגיעים מההזמנות הקודמות</Empty>}
+          {!suggested.length && !others.length && !deals.length && !isParent && <Empty>עוד אין כאן כלום – זה מתמלא מההזמנות הקודמות</Empty>}
         </>
       )}
 
