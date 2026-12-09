@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Avatar, BottomNav, Empty, Field, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
-import { HE_DAY_LETTERS, children, daysLabel, overdueHomework, rotationOwner, weekPotential, weekStart } from '../lib/game'
+import { HE_DAY_LETTERS, children, daysLabel, homeworkFinished, overdueHomework, rotationOwner, weekPotential, weekStart } from '../lib/game'
 import { useStore } from '../store'
 import type { Member, Task, TaskKind } from '../types'
 import { Announcements, Family, KudosInbox } from './Family'
@@ -99,7 +99,7 @@ function Tasks({ member }: { member: Member }) {
   const kids = children(state)
   const name = (id: string) => state.members.find((m) => m.id === id)?.name ?? ''
   const groups = (['routine', 'rotation', 'oneoff', 'bounty', 'homework'] as TaskKind[])
-    .map((k) => ({ k, list: state.tasks.filter((t) => t.active && t.kind === k) }))
+    .map((k) => ({ k, list: state.tasks.filter((t) => t.active && t.kind === k && !homeworkFinished(state, t)) }))
     .filter((g) => g.list.length)
 
   const who = (t: Task) => {
@@ -345,7 +345,7 @@ function KidWeek({ memberId, onEdit }: { memberId: string; onEdit: (t: Task) => 
   if (!kid) return null
   const { total, items } = weekPotential(state, kid)
   const open = state.tasks.filter((t) => t.active && !t.hidden && t.kind === 'bounty' && (t.assignees.length === 0 || t.assignees.includes(kid.id)))
-  const hw = state.tasks.filter((t) => t.active && t.kind === 'homework' && t.assignees.includes(kid.id))
+  const hw = state.tasks.filter((t) => t.active && t.kind === 'homework' && t.assignees.includes(kid.id) && !homeworkFinished(state, t))
   const sections: [string, typeof items][] = [
     ['שגרה', items.filter((i) => i.task.kind === 'routine')],
     ['תורנויות השבוע', items.filter((i) => i.task.kind === 'rotation')],

@@ -178,6 +178,11 @@ export function weekPotential(state: AppState, member: Member, d = clockDate()) 
   return { total, items }
 }
 
+/** Homework every child on it finished (and a parent approved, when needed) – parents no longer need to see it. */
+export const homeworkFinished = (state: AppState, task: Task) =>
+  task.kind === 'homework' && task.assignees.length > 0 &&
+  task.assignees.every((id) => { const c = currentCompletion(state, task, id); return !!c && c.status !== 'pending' })
+
 /** Homework whose due date passed and that the child hasn't marked as done. */
 export function overdueHomework(state: AppState, today = dayKey()) {
   const out: { task: Task; memberId: string; days: number }[] = []
