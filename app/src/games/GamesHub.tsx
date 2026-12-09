@@ -1,9 +1,12 @@
 import { useState, type ReactNode } from 'react'
-import type { Member } from '../types'
+import { useStore } from '../store'
+import { clockNow } from '../lib/clock'
+import type { Match, Member } from '../types'
+import { GAME_TITLE, myIndex, turnOf } from './matches'
 import { DEFAULT_RULES, type Rules } from './checkers'
 import { CheckersArt, CheckersGame } from './CheckersGame'
 import { FourRowArt, FourRowGame } from './FourRowGame'
-import { LEVELS, SetupSheet, readStats, type Setup } from './shell'
+import { LEVELS, SetupSheet, asPlayer, readStats, type Online, type Player, type Setup } from './shell'
 
 /** 🎮 The games room: games for the whole family – against each other on one phone, or against the computer. */
 
@@ -19,7 +22,9 @@ function readRules(): Rules {
 
 /** A card in the family tab that opens the games room. */
 export function GamesEntry({ member }: { member: Member }) {
+  const { state } = useStore()
   const [open, setOpen] = useState(false)
+  const waiting = (state.matches ?? []).filter((m) => needsMe(m, member.id)).length
   return (
     <>
       <button onClick={() => setOpen(true)}
@@ -29,7 +34,7 @@ export function GamesEntry({ member }: { member: Member }) {
           <div className="w-14 h-14 rounded-2xl overflow-hidden ring-2 ring-white/30 rotate-[6deg]"><FourRowArt /></div>
         </div>
         <div className="flex-1">
-          <div className="text-xl font-extrabold">🎮 משחקים</div>
+          <div className="text-xl font-extrabold">🎮 משחקים {waiting > 0 && <span className="align-middle text-xs font-bold bg-amber-400 text-slate-900 rounded-full px-2 py-0.5 animate-pulse">{waiting} מחכים לך</span>}</div>
           <div className="text-sm text-white/80">דמקה, ארבע בשורה – אחד נגד השני או נגד המחשב</div>
         </div>
         <span className="text-2xl">‹</span>
@@ -40,11 +45,21 @@ export function GamesEntry({ member }: { member: Member }) {
 }
 
 export function GamesHub({ member, onClose }: { member: Member; onClose: () => void }) {
+  const { state, dispatch } = useStore()
   const [picking, setPicking] = useState<GameId | null>(null)
+  /** An online game on screen: by id, or "the newest one I invited <rival> to" right after sending the invitation. */
+  const [onlineOpen, setOnlineOpen] = useState<{ id?: string; rival?: string; game?: GameId; after?: number } | null>(null)
   const [playing, setPlaying] = useState<{ id: GameId; setup: Setup; round: number } | null>(null)
   const [rules, setRules] = useState<Rules>(readRules)
   const stats = readStats(member.id)
   const saveRules = (r: Rules) => { setRules(r); try { localStorage.setItem('checkers-rules', JSON.stringify(r)) } catch { /* ignore */ } }
+
+  if (onlineOpen) {
+    const all = state.matches ?? []
+    const m = onlineOpen.id ? all.find((x) => x.id === onlineOpen.id)
+      : all.filter((x) => x.by === member.id && x.game === onlineOpen.game && x.players.includes(onlineOpen.rival!) && x.at >= onlineOpen.after!).sort((a, b) => b.at - a.at)[0]
+    return <OnlineMatch match={m} member={member} rules={rules} onBack={() => setOnlineOpen(null)} />
+  }
 
   if (playing) {
     const back = () => setPlaying(null)
@@ -77,6 +92,8 @@ export function GamesHub({ member, onClose }: { member: Member; onClose: () => v
           <p className="text-white/70 text-sm mt-1">משחקים לכל המשפחה – לטיולים, לערב, או סתם כשמשעמם</p>
         </div>
 
+        <OnlineLobby member={member} onOpen={(id) => setOnlineOpen({ id })} />
+
         <div className="grid gap-4">
           {GAMES.map((g) => {
             const s = stats[g.id] ?? {}
@@ -102,7 +119,14 @@ export function GamesHub({ member, onClose }: { member: Member; onClose: () => v
 
       {game && (
         <SetupSheet me={member} title={game.title} art={game.art()} onClose={() => setPicking(null)}
-          onStart={(setup) => { setPicking(null); setPlaying({ id: game.id, setup, round: 0 }) }}
+          onStart={(setup) => {
+            setPicking(null)
+            if (setup.mode === 'online') {
+              const after = clockNow() - 60_000
+              dispatch({ type: 'matchInvite', from: member.id, to: setup.rival!, game: game.id, fromFirst: setup.meFirst !== false, rules: game.id === 'checkers' ? rules : undefined })
+              setOnlineOpen({ rival: setup.rival, game: game.id, after })
+            } else setPlaying({ id: game.id, setup, round: 0 })
+          }}
           extra={game.id === 'checkers' ? (
             <details className="mb-5">
               <summary className="text-sm text-white/70 cursor-pointer mb-2">⚙️ חוקי המשחק</summary>
@@ -114,4 +138,101 @@ export function GamesHub({ member, onClose }: { member: Member; onClose: () => v
       )}
     </div>
   )
+}
+
+// ---------------- 📱 phone to phone ----------------
+
+/** An invitation to me, or a game where it's my turn. */
+const needsMe = (m: Match, me: string) => {
+  const i = myIndex(m, me)
+  return i >= 0 && ((m.status === 'invited' && m.by !== me) || (m.status === 'playing' && turnOf(m) === i))
+}
+
+function OnlineLobby({ member, onOpen }: { member: Member; onOpen: (id: string) => void }) {
+  const { state, dispatch } = useStore()
+  const name = (id: string) => state.members.find((m) => m.id === id)
+  const mine = (state.matches ?? [])
+    .filter((m) => myIndex(m, member.id) >= 0 && (m.status === 'invited' || m.status === 'playing'))
+    .sort((a, b) => Number(needsMe(b, member.id)) - Number(needsMe(a, member.id)) || b.updatedAt - a.updatedAt)
+  if (!mine.length) return null
+  return (
+    <div className="mb-7">
+      <div className="text-sm font-bold text-white/80 mb-2 px-1">📱 משחקים בין טלפונים</div>
+      <div className="grid gap-2">
+        {mine.map((m) => {
+          const other = name(m.players.find((id) => id !== member.id)!)
+          const me = myIndex(m, member.id)
+          const invitedMe = m.status === 'invited' && m.by !== member.id
+          const myTurn = m.status === 'playing' && turnOf(m) === me
+          return (
+            <div key={m.id} className={`rounded-2xl p-3 flex items-center gap-3 border ${invitedMe || myTurn ? 'bg-amber-400/15 border-amber-300/50' : 'bg-white/5 border-white/10'}`}>
+              <span className="text-3xl">{other?.emoji}</span>
+              <button className="flex-1 min-w-0 text-right" onClick={() => m.status === 'playing' && onOpen(m.id)} disabled={m.status !== 'playing'}>
+                <div className="font-bold">{GAME_TITLE[m.game]} {invitedMe ? `– ${other?.name} מזמין/ה אותך!` : `נגד ${other?.name}`}</div>
+                <div className={`text-xs ${myTurn ? 'text-amber-300 font-bold' : 'text-white/60'}`}>
+                  {invitedMe ? 'רוצה לשחק?' : m.status === 'invited' ? 'מחכים שיאשר/תאשר…' : myTurn ? '⭐ התור שלך – לחצו לשחק' : `התור של ${other?.name}`}
+                </div>
+              </button>
+              {invitedMe ? (
+                <div className="flex gap-1.5 shrink-0">
+                  <button className="rounded-xl bg-emerald-400 text-slate-900 font-bold px-3 py-2 text-sm" onClick={() => { dispatch({ type: 'matchAnswer', id: m.id, memberId: member.id, accept: true }); onOpen(m.id) }}>▶ לשחק</button>
+                  <button className="rounded-xl bg-white/10 px-2.5 py-2 text-sm" onClick={() => dispatch({ type: 'matchAnswer', id: m.id, memberId: member.id, accept: false })}>לא עכשיו</button>
+                </div>
+              ) : m.status === 'invited' ? (
+                <button className="rounded-xl bg-white/10 px-3 py-2 text-sm shrink-0" onClick={() => dispatch({ type: 'matchLeave', id: m.id, memberId: member.id })}>ביטול</button>
+              ) : (
+                <button className="rounded-full bg-white text-indigo-900 font-extrabold w-10 h-10 shrink-0" onClick={() => onOpen(m.id)} aria-label="לשחק">▶</button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function OnlineMatch({ match, member, rules, onBack }: { match?: Match; member: Member; rules: Rules; onBack: () => void }) {
+  const { state, dispatch } = useStore()
+  const frame = (children: ReactNode) => (
+    <div className="fixed inset-0 z-40 bg-[radial-gradient(ellipse_at_top,_#312e81_0%,_#1e1b4b_45%,_#0f172a_100%)] text-white flex items-center justify-center p-6">
+      <div className="text-center max-w-xs">{children}<button onClick={onBack} className="mt-6 rounded-full bg-white/10 px-4 py-2 text-sm font-semibold">→ למשחקים</button></div>
+    </div>
+  )
+  if (!match) return frame(<div className="text-white/70 thinking">שולחים הזמנה</div>)
+  const players = match.players.map((id) => {
+    const m = state.members.find((x) => x.id === id)
+    return m ? asPlayer(m) : ({ name: '?', emoji: '🙂' } as Player)
+  }) as [Player, Player]
+  const me = myIndex(match, member.id)
+  const other = players[me === 0 ? 1 : 0]
+  if (me < 0) return frame(<div>המשחק הזה לא שלך</div>)
+  if (match.status === 'invited') {
+    return frame(match.by === member.id ? (
+      <>
+        <div className="text-6xl mb-3 animate-bounce">{other.emoji}</div>
+        <div className="text-xl font-extrabold mb-1">ההזמנה נשלחה ל{other.name}!</div>
+        <div className="text-white/70 text-sm thinking">מחכים שיאשר/תאשר</div>
+        <div className="text-white/50 text-xs mt-3">אפשר לחזור למשחקים – כשיאשרו, תקבל/י הודעה</div>
+        <button onClick={() => { dispatch({ type: 'matchLeave', id: match.id, memberId: member.id }); onBack() }} className="mt-4 block mx-auto text-sm text-rose-300">לבטל את ההזמנה</button>
+      </>
+    ) : (
+      <>
+        <div className="text-6xl mb-3">{other.emoji}</div>
+        <div className="text-xl font-extrabold mb-4">{other.name} מזמין/ה אותך ל{GAME_TITLE[match.game]}</div>
+        <button onClick={() => dispatch({ type: 'matchAnswer', id: match.id, memberId: member.id, accept: true })} className="w-full rounded-2xl bg-gradient-to-l from-amber-400 to-orange-500 text-slate-900 font-extrabold py-3">▶ לשחק!</button>
+      </>
+    ))
+  }
+  if (match.status === 'declined' || match.status === 'cancelled') {
+    return frame(<><div className="text-5xl mb-3">🙂</div><div className="text-lg font-bold">{match.status === 'declined' ? `${other.name} לא יכול/ה עכשיו` : 'ההזמנה בוטלה'}</div><div className="text-white/60 text-sm mt-1">אפשר לנסות שוב אחר כך</div></>)
+  }
+  const setup: Setup = { mode: 'online', level: 'medium', players }
+  const online: Online = {
+    moves: match.moves, me: me as 0 | 1, status: match.status, winner: match.winner, resigned: match.resigned, rules: match.rules,
+    send: (move) => dispatch({ type: 'matchMove', id: match.id, memberId: member.id, move }),
+    leave: () => { if (confirm('לוותר על המשחק? המשחק ייגמר ו' + other.name + ' ינצח/תנצח')) dispatch({ type: 'matchLeave', id: match.id, memberId: member.id }) },
+  }
+  return match.game === 'checkers'
+    ? <CheckersGame setup={setup} rules={(match.rules as Rules | undefined) ?? rules} online={online} onBack={onBack} onAgain={onBack} />
+    : <FourRowGame setup={setup} online={online} onBack={onBack} onAgain={onBack} />
 }

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
-import { COLS, ROWS, bestMove, drop, emptyBoard, isFull, landingRow, winLine, type Board } from './fourRow'
-import { GameFrame, IconBtn, PlayersBar, ResultCard, recordResult, resultText, type Setup } from './shell'
+import { COLS, ROWS, bestMove, landingRow, type Board } from './fourRow'
+import { replayFourRow } from './matches'
+import { GameFrame, IconBtn, PlayersBar, ResultCard, recordResult, resultText, type Online, type Setup } from './shell'
 
-/** 🔴🟡 Four in a row – tap a column, the disc falls; four in a line wins. */
+/** 🔴🟡 Four in a row – tap a column, the disc falls; four in a line wins. On one phone, against the computer, or phone to phone. */
 
 export function Disc({ p, size = 'w-6 h-6' }: { p: 1 | 2; size?: string }) {
   return <span className={`${size} inline-block rounded-full ${p === 1 ? 'disc-red' : 'disc-yellow'}`} />
@@ -17,33 +18,35 @@ export function FourRowArt() {
   )
 }
 
-export function FourRowGame({ setup, onBack, onAgain }: { setup: Setup; onBack: () => void; onAgain: () => void }) {
-  const [board, setBoard] = useState<Board>(emptyBoard)
-  const [history, setHistory] = useState<Board[]>([])
-  const [last, setLast] = useState<[number, number] | null>(null)
+export function FourRowGame({ setup, onBack, onAgain, online }: { setup: Setup; onBack: () => void; onAgain: () => void; online?: Online }) {
+  const [localMoves, setLocalMoves] = useState<number[]>([])
+  const moves = online ? (online.moves as number[]) : localMoves
+  const rep = replayFourRow(moves)
+  const board: Board = rep?.board ?? replayFourRow([])!.board
+  const win = rep?.win ?? null
   const [hover, setHover] = useState<number | null>(null)
   const [thinking, setThinking] = useState(false)
   const [showResult, setShowResult] = useState(false)
   const recorded = useRef(false)
 
-  const moves = board.flat().filter(Boolean).length
-  const turn = (moves % 2) as 0 | 1
-  const win = winLine(board)
-  const over = !!win || isFull(board)
+  const turn = (moves.length % 2) as 0 | 1
+  const over = online ? online.status === 'over' || !!rep?.over : !!rep?.over
+  const winner: 0 | 1 | null = online?.status === 'over' && online.winner !== undefined ? online.winner : win ? ((win.p - 1) as 0 | 1) : null
   const current = setup.players[turn]
-  const humanTurn = !current.ai && !over
+  const humanTurn = !over && (online ? online.status === 'playing' && turn === online.me : !current.ai)
+  // The last disc (it gets the falling animation).
+  const lastCol = moves[moves.length - 1]
+  const lastRow = lastCol === undefined ? -1 : board.findIndex((row) => row[lastCol] !== 0)
 
   const play = (col: number) => {
-    const r = landingRow(board, col)
-    if (r < 0 || over) return
-    setHistory((h) => [...h, board])
-    setBoard(drop(board, col, (turn + 1) as 1 | 2))
-    setLast([r, col])
+    if (landingRow(board, col) < 0 || over) return
+    if (online) online.send(col)
+    else setLocalMoves([...moves, col])
   }
 
   // The computer's move.
   useEffect(() => {
-    if (!current.ai || over) return
+    if (online || !current.ai || over) return
     setThinking(true)
     const t = setTimeout(() => {
       const col = bestMove(board, (turn + 1) as 1 | 2, current.ai!)
@@ -52,12 +55,11 @@ export function FourRowGame({ setup, onBack, onAgain }: { setup: Setup; onBack: 
     }, 450)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board])
+  }, [moves.length])
 
   // The end: a moment to see the winning line, then the card.
   useEffect(() => {
     if (!over) return
-    const winner = win ? ((win.p - 1) as 0 | 1) : null
     if (!recorded.current && setup.mode === 'ai') {
       recorded.current = true
       const human = setup.players.findIndex((p) => !p.ai)
@@ -65,36 +67,37 @@ export function FourRowGame({ setup, onBack, onAgain }: { setup: Setup; onBack: 
     }
     const t = setTimeout(() => setShowResult(true), 1100)
     return () => clearTimeout(t)
-  }, [over, win, setup])
+  }, [over, winner, setup])
 
   const undo = () => {
-    // Against the computer: take back my move and its answer.
     const back = setup.mode === 'ai' ? (current.ai ? 1 : 2) : 1
-    if (history.length < back) return
-    setBoard(history[history.length - back])
-    setHistory(history.slice(0, -back))
-    setLast(null)
+    if (localMoves.length < back) return
+    setLocalMoves(localMoves.slice(0, -back))
   }
   const isWin = (r: number, c: number) => !!win?.cells.some(([wr, wc]) => wr === r && wc === c)
-  const res = showResult ? resultText(setup, win ? ((win.p - 1) as 0 | 1) : null) : null
+  const res = showResult ? resultText(setup, winner, online) : null
+  const myDisc = online ? ((online.me + 1) as 1 | 2) : ((turn + 1) as 1 | 2)
 
   return (
-    <GameFrame title="🔴 ארבע בשורה 🟡" onBack={onBack} actions={<>
-      <IconBtn label="ביטול מהלך" onClick={undo} disabled={!history.length || thinking || over}>↩️</IconBtn>
-      <IconBtn label="משחק חדש" onClick={onAgain}>🔁</IconBtn>
-    </>}>
-      <PlayersBar players={setup.players} turn={turn} thinking={thinking} over={over} tokens={[<Disc key={1} p={1} />, <Disc key={2} p={2} />]} />
+    <GameFrame title="🔴 ארבע בשורה 🟡" onBack={onBack} actions={online
+      ? <IconBtn label="לוותר" onClick={online.leave} disabled={over}>🏳️</IconBtn>
+      : <>
+        <IconBtn label="ביטול מהלך" onClick={undo} disabled={!localMoves.length || thinking || over}>↩️</IconBtn>
+        <IconBtn label="משחק חדש" onClick={onAgain}>🔁</IconBtn>
+      </>}>
+      <PlayersBar players={setup.players} turn={turn} thinking={thinking} over={over} me={online?.me} tokens={[<Disc key={1} p={1} />, <Disc key={2} p={2} />]} />
 
       <div className="text-center text-sm text-white/80 h-6 mb-2">
-        {over ? (win ? `${setup.players[win.p - 1].name} ניצח/ה! 🎉` : 'הלוח מלא – תיקו') : humanTurn ? `${current.name}, בחר/י עמודה` : ''}
+        {over ? (winner !== null ? `${setup.players[winner].name} ניצח/ה! 🎉` : 'הלוח מלא – תיקו')
+          : humanTurn ? (online ? 'התור שלך – בחר/י עמודה' : `${current.name}, בחר/י עמודה`)
+          : online ? <span className="thinking">מחכים ל{current.name}</span> : ''}
       </div>
 
       <div dir="ltr" className="relative mx-auto w-full max-w-md select-none">
-        {/* the preview disc above the board */}
         <div className="grid grid-cols-7 px-[3%] mb-1 h-9">
           {Array.from({ length: COLS }, (_, c) => (
             <div key={c} className="flex items-end justify-center">
-              {humanTurn && hover === c && landingRow(board, c) >= 0 && <Disc p={(turn + 1) as 1 | 2} size="w-[70%] aspect-square opacity-80 animate-bounce" />}
+              {humanTurn && hover === c && landingRow(board, c) >= 0 && <Disc p={myDisc} size="w-[70%] aspect-square opacity-80 animate-bounce" />}
             </div>
           ))}
         </div>
@@ -106,7 +109,7 @@ export function FourRowGame({ setup, onBack, onAgain }: { setup: Setup; onBack: 
                 className={`grid gap-1.5 sm:gap-2 rounded-full transition ${humanTurn && hover === c ? 'bg-white/10' : ''}`} style={{ gridTemplateRows: `repeat(${ROWS}, 1fr)` }}>
                 {Array.from({ length: ROWS }, (_, r) => {
                   const v = board[r][c]
-                  const justDropped = last && last[0] === r && last[1] === c
+                  const justDropped = r === lastRow && c === lastCol
                   return (
                     <span key={r} className="relative aspect-square rounded-full bg-[#0b1440] shadow-[inset_0_3px_6px_rgba(0,0,0,.6)] overflow-visible">
                       {v !== 0 && (
@@ -123,8 +126,7 @@ export function FourRowGame({ setup, onBack, onAgain }: { setup: Setup; onBack: 
         <div className="mx-auto w-[92%] h-3 rounded-b-2xl bg-blue-950/80" />
       </div>
 
-      {over && !showResult && <div className="text-center mt-4 text-white/70 text-sm">…</div>}
-      {res && <ResultCard {...res} onAgain={onAgain} onBack={onBack} />}
+      {res && <ResultCard {...res} onAgain={online ? undefined : onAgain} onBack={onBack} />}
     </GameFrame>
   )
 }

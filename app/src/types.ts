@@ -45,6 +45,24 @@ export interface Reminder {
   doneBy?: Record<string, number>
 }
 
+/** 📱 A game between two phones. players[0] moves first. Moves: four in a row = column numbers, checkers = "r,c;r,c…". */
+export interface Match {
+  id: string
+  game: 'checkers' | 'fourRow'
+  players: [string, string]
+  /** Who sent the invitation. */
+  by: string
+  status: 'invited' | 'playing' | 'over' | 'declined' | 'cancelled'
+  moves: (number | string)[]
+  rules?: { mustCapture: boolean; flyingKings: boolean; menCaptureBack: boolean }
+  /** At the end: 0 / 1 = that player won, null = a draw. */
+  winner?: 0 | 1 | null
+  /** Who gave up (memberId), if someone did. */
+  resigned?: string
+  at: number
+  updatedAt: number
+}
+
 /** 🔄 "Take my chore this week" (optionally: and I'll take yours) – between siblings, for one week only. */
 export interface SwapRequest {
   id: string
@@ -464,6 +482,8 @@ export interface AppState {
   activities?: Activity[]
   announcements?: Announcement[]
   reminders?: Reminder[]
+  /** 📱 games between two phones */
+  matches?: Match[]
   kudos?: Kudos[]
   /** 🔄 Siblings swapping this week's rotation chores. */
   swaps?: SwapRequest[]

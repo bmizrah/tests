@@ -12,6 +12,7 @@ import webpush from 'web-push'
 import { kvGet, kvSet } from './db'
 import { addDays, dayKey, tasksFor, turnWord, weekSummary } from '../src/lib/game'
 import { badgesOf } from '../src/lib/badges'
+import { GAME_TITLE } from '../src/games/matches'
 import { dayActivities, missingRides, rideLabel } from '../src/lib/schedule'
 import type { AppState, Member } from '../src/types'
 
@@ -162,6 +163,31 @@ export function afterAction(prev: AppState, next: AppState) {
       ? { title: `🔄 ${name(r.to)} הסכים/ה!`, body: r.backTaskId ? `${w} את/ה: ${title(r.backTaskId)}` : `${title(r.taskId)} – ${w} אצל ${name(r.to)}`, tag: `swap-${r.id}` }
       : { title: `🔄 ${name(r.to)} לא יכול/ה להחליף ${w}`, body: title(r.taskId), tag: `swap-${r.id}` }])
     if (r.status === 'accepted') out.push([parents, 'family', { title: `🔄 ${name(r.from)} ו${name(r.to)} החליפו ${w}`, body: r.backTaskId ? `${title(r.taskId)} ⇄ ${title(r.backTaskId)}` : `${title(r.taskId)} → ${name(r.to)}`, tag: `swap-${r.id}` }])
+  }
+
+  // 📱 games between phones
+  for (const m of newOnes(prev.matches, next.matches)) {
+    const to = m.players.find((id) => id !== m.by)!
+    out.push([[to], 'mine', { title: `🎮 ${name(m.by)} מזמין/ה אותך ל${GAME_TITLE[m.game]}`, body: 'נכנסים למשפחה ← 🎮 משחקים כדי לשחק', tag: `match-${m.id}` }])
+  }
+  for (const m of next.matches ?? []) {
+    const was = prev.matches?.find((x) => x.id === m.id)
+    if (!was) continue
+    const g = GAME_TITLE[m.game]
+    if (was.status === 'invited' && m.status === 'playing') {
+      const first = m.players[0]
+      out.push([[m.by], 'mine', { title: `🎮 ${name(m.players.find((id) => id !== m.by)!)} מוכן/ה ל${g}!`, body: first === m.by ? 'התור שלך – פותחים' : `${name(first)} פותח/ת`, tag: `match-${m.id}` }])
+    } else if (was.status === 'invited' && m.status === 'declined') {
+      out.push([[m.by], 'mine', { title: `🎮 ${name(m.players.find((id) => id !== m.by)!)} לא יכול/ה עכשיו`, body: g, tag: `match-${m.id}` }])
+    } else if (m.moves.length > was.moves.length && m.status === 'playing') {
+      const who = m.players[m.moves.length % 2]
+      out.push([[who], 'mine', { title: `🎮 התור שלך ב${g}`, body: `נגד ${name(m.players.find((id) => id !== who)!)}`, tag: `match-${m.id}` }])
+    } else if (was.status === 'playing' && m.status === 'over') {
+      const last = m.resigned ?? m.players[(m.moves.length - 1) % 2] // whoever caused the end already knows
+      const other = m.players.find((id) => id !== last)!
+      const text = m.resigned ? `${name(m.resigned)} ויתר/ה – ניצחת! 🏆` : m.winner === null ? 'תיקו 🤝' : m.players[m.winner!] === other ? 'ניצחת! 🏆' : `${name(m.players[m.winner!])} ניצח/ה הפעם`
+      out.push([[other], 'mine', { title: `🎮 ${g}: ${text}`, body: `נגד ${name(last)}`, tag: `match-${m.id}` }])
+    }
   }
 
   // 🏅 a new badge

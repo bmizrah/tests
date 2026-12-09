@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { N, applyMove, bestMove, count, legalMoves, startBoard, type Board, type Move, type Rules, type Side } from './checkers'
-import { GameFrame, IconBtn, PlayersBar, ResultCard, recordResult, resultText, type Setup } from './shell'
+import { N, bestMove, count, legalMoves, type Move, type Rules, type Side } from './checkers'
+import { encodeMove, replayCheckers } from './matches'
+import { GameFrame, IconBtn, PlayersBar, ResultCard, recordResult, resultText, type Online, type Setup } from './shell'
 
-/** ⚪🔴 Checkers – tap a piece, then where to go. Jumps are animated step by step. */
+/**
+ * ⚪🔴 Checkers – tap a piece, then where to go. The game is a list of moves; the board on screen catches up
+ * one move at a time with an animation – my move, the computer's, or the one that just came from the other phone.
+ */
 
 export function Man({ side, king, size = 'w-6 h-6' }: { side: Side; king?: boolean; size?: string }) {
   return (
@@ -32,67 +36,76 @@ export function CheckersArt() {
 
 const STEP_MS = 230
 const sameSq = (a: [number, number], b: [number, number]) => a[0] === b[0] && a[1] === b[1]
+const wait = (ms: number) => new Promise((res) => setTimeout(res, ms))
 
-export function CheckersGame({ setup, rules, onBack, onAgain }: { setup: Setup; rules: Rules; onBack: () => void; onAgain: () => void }) {
-  const [board, setBoard] = useState<Board>(startBoard)
-  const [side, setSide] = useState<Side>(1)
-  const [history, setHistory] = useState<{ board: Board; side: Side; quiet: number }[]>([])
-  const [quiet, setQuiet] = useState(0) // moves in a row with no capture and no man moving – for a draw
-  const [sel, setSel] = useState<[number, number] | null>(null)
+export function CheckersGame({ setup, rules: localRules, onBack, onAgain, online }: { setup: Setup; rules: Rules; onBack: () => void; onAgain: () => void; online?: Online }) {
+  const rules = (online?.rules as Rules | undefined) ?? localRules
+  const [localMoves, setLocalMoves] = useState<string[]>([])
+  const moves = online ? (online.moves as string[]) : localMoves
+  const rep = useMemo(() => replayCheckers(moves, rules), [moves, rules])
+  // How many moves the board on screen shows – it catches up with an animation.
+  const [shown, setShown] = useState(moves.length)
   const [anim, setAnim] = useState<{ id: number; r: number; c: number } | null>(null)
   const [fading, setFading] = useState<Set<number>>(new Set())
-  const [last, setLast] = useState<{ from: [number, number]; to: [number, number] } | null>(null)
+  const [sel, setSel] = useState<[number, number] | null>(null)
   const [thinking, setThinking] = useState(false)
   const [showResult, setShowResult] = useState(false)
-  const busy = useRef(false)
+  const animating = useRef(false)
   const recorded = useRef(false)
 
+  const at = Math.min(shown, rep?.boards.length ? rep.boards.length - 1 : 0)
+  const board = rep?.boards[at] ?? replayCheckers([], rules)!.board
+  const side: Side = at % 2 === 0 ? 1 : -1
+  const caughtUp = !!rep && shown >= moves.length && !anim
   const turn: 0 | 1 = side === 1 ? 0 : 1
   const current = setup.players[turn]
-  const moves = useMemo(() => legalMoves(board, side, rules), [board, side, rules])
-  const draw = quiet >= 40
-  const over = !moves.length || draw
-  const winner: 0 | 1 | null = draw ? null : !moves.length ? (turn === 0 ? 1 : 0) : null
-  const humanTurn = !current.ai && !over && !anim
-  const mustJump = rules.mustCapture && moves.some((m) => m.captured.length)
-  const movable = new Set(humanTurn ? moves.map((m) => `${m.from[0]},${m.from[1]}`) : [])
-  const targets = sel ? moves.filter((m) => sameSq(m.from, sel)) : []
+  const legal = useMemo(() => legalMoves(board, side, rules), [board, side, rules])
+  const over = (online ? online.status === 'over' : false) || (!!rep?.over && caughtUp)
+  const winner: 0 | 1 | null = online?.status === 'over' && online.winner !== undefined ? online.winner : rep?.over ? rep.winner : null
+  const draw = over && winner === null
+  const humanTurn = caughtUp && !over && (online ? online.status === 'playing' && turn === online.me : !current.ai)
+  const mustJump = rules.mustCapture && legal.some((m) => m.captured.length)
+  const movable = new Set(humanTurn ? legal.map((m) => `${m.from[0]},${m.from[1]}`) : [])
+  const targets = sel ? legal.filter((m) => sameSq(m.from, sel)) : []
 
-  const play = async (m: Move) => {
-    if (busy.current) return
-    busy.current = true
+  // Catch up: animate the next move that isn't on screen yet (or jump back after an undo).
+  useEffect(() => {
+    if (!rep) return
+    if (shown > moves.length) { setShown(moves.length); return }
+    if (shown === moves.length || animating.current) return
+    animating.current = true
+    const m = rep.decoded[shown]
+    const before = rep.boards[shown]
+    void (async () => {
+      const piece = before[m.from[0]][m.from[1]]!
+      for (const [r, c] of m.path) { setAnim({ id: piece.id, r, c }); await wait(STEP_MS) }
+      if (m.captured.length) { setFading(new Set(m.captured.map(([r, c]) => before[r][c]!.id))); await wait(180) }
+      setShown((s) => s + 1)
+      setAnim(null)
+      setFading(new Set())
+      animating.current = false
+    })()
+  }, [shown, moves.length, rep])
+
+  const play = (m: Move) => {
     setSel(null)
-    const piece = board[m.from[0]][m.from[1]]!
-    for (const [r, c] of m.path) {
-      setAnim({ id: piece.id, r, c })
-      await new Promise((res) => setTimeout(res, STEP_MS))
-    }
-    if (m.captured.length) {
-      setFading(new Set(m.captured.map(([r, c]) => board[r][c]!.id)))
-      await new Promise((res) => setTimeout(res, 180))
-    }
-    setHistory((h) => [...h, { board, side, quiet }])
-    setBoard(applyMove(board, m))
-    setQuiet(m.captured.length || !piece.king ? 0 : quiet + 1)
-    setSide((-side) as Side)
-    setLast({ from: m.from, to: m.path[m.path.length - 1] })
-    setAnim(null)
-    setFading(new Set())
-    busy.current = false
+    const code = encodeMove(m)
+    if (online) online.send(code)
+    else setLocalMoves([...moves, code])
   }
 
   // The computer's move.
   useEffect(() => {
-    if (!current.ai || over) return
+    if (online || !caughtUp || !current.ai || over) return
     setThinking(true)
     const t = setTimeout(() => {
       const m = bestMove(board, side, rules, current.ai!)
       setThinking(false)
-      if (m) void play(m)
+      if (m) play(m)
     }, 500)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board, side])
+  }, [caughtUp, shown])
 
   useEffect(() => {
     if (!over) return
@@ -108,38 +121,41 @@ export function CheckersGame({ setup, rules, onBack, onAgain }: { setup: Setup; 
   const tap = (r: number, c: number) => {
     if (!humanTurn) return
     const t = targets.find((m) => sameSq(m.path[m.path.length - 1], [r, c]))
-    if (t) { void play(t); return }
+    if (t) { play(t); return }
     if (movable.has(`${r},${c}`)) setSel(sel && sameSq(sel, [r, c]) ? null : [r, c])
     else setSel(null)
   }
 
   const undo = () => {
     const back = setup.mode === 'ai' ? (current.ai ? 1 : 2) : 1
-    if (history.length < back || busy.current) return
-    const h = history[history.length - back]
-    setBoard(h.board); setSide(h.side); setQuiet(h.quiet)
-    setHistory(history.slice(0, -back))
-    setSel(null); setLast(null)
+    if (localMoves.length < back || anim) return
+    setLocalMoves(localMoves.slice(0, -back))
+    setSel(null)
   }
 
   const pieces: { id: number; side: Side; king: boolean; r: number; c: number }[] = []
   for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const p = board[r][c]; if (p) pieces.push({ ...p, r, c }) }
-  const res = showResult ? resultText(setup, winner) : null
-  const status = over ? (draw ? 'תיקו – הרבה מהלכים בלי אכילה' : `${setup.players[winner!].name} ניצח/ה! 🎉`)
-    : humanTurn ? (mustJump ? '⚠️ חובה לאכול!' : sel ? 'לאן? בחר/י משבצת מסומנת' : `${current.name}, בחר/י כלי`) : ''
+  const lastMove = at > 0 ? rep?.decoded[at - 1] : undefined
+  const last = lastMove && { from: lastMove.from, to: lastMove.path[lastMove.path.length - 1] }
+  const res = showResult ? resultText(setup, winner, online) : null
+  const status = over ? (online?.resigned ? `${setup.players.find((p) => p.memberId === online.resigned)?.name ?? ''} ויתר/ה` : draw ? 'תיקו' : `${setup.players[winner!].name} ניצח/ה! 🎉`)
+    : humanTurn ? (mustJump ? '⚠️ חובה לאכול!' : sel ? 'לאן? בחר/י משבצת מסומנת' : online ? 'התור שלך – בחר/י כלי' : `${current.name}, בחר/י כלי`)
+    : online && caughtUp ? <span className="thinking">מחכים ל{current.name}</span> : ''
 
   return (
-    <GameFrame title="⚪ דמקה 🔴" onBack={onBack} actions={<>
-      <IconBtn label="ביטול מהלך" onClick={undo} disabled={!history.length || thinking || !!anim || over}>↩️</IconBtn>
-      <IconBtn label="משחק חדש" onClick={onAgain}>🔁</IconBtn>
-    </>}>
-      <PlayersBar players={setup.players} turn={turn} thinking={thinking} over={over}
+    <GameFrame title="⚪ דמקה 🔴" onBack={onBack} actions={online
+      ? <IconBtn label="לוותר" onClick={online.leave} disabled={over}>🏳️</IconBtn>
+      : <>
+        <IconBtn label="ביטול מהלך" onClick={undo} disabled={!localMoves.length || thinking || !!anim || over}>↩️</IconBtn>
+        <IconBtn label="משחק חדש" onClick={onAgain}>🔁</IconBtn>
+      </>}>
+      <PlayersBar players={setup.players} turn={turn} thinking={thinking} over={over} me={online?.me}
         tokens={[<span key={1} className="text-xs font-bold flex items-center gap-1"><Man side={1} />{count(board, 1)}</span>, <span key={2} className="text-xs font-bold flex items-center gap-1"><Man side={-1} />{count(board, -1)}</span>]} />
       <div className={`text-center text-sm h-6 mb-2 ${mustJump && humanTurn ? 'text-amber-300 font-bold' : 'text-white/80'}`}>{status}</div>
 
+      {/* The second player on a shared phone / the dark side online sees the board turned around. */}
       <div dir="ltr" className="checkers-frame mx-auto w-full max-w-md rounded-[1.4rem] p-[3.5%] select-none">
-        <div className="relative aspect-square rounded-lg overflow-hidden shadow-[inset_0_0_0_2px_rgba(0,0,0,.35)]">
-          {/* squares */}
+        <div className={`relative aspect-square rounded-lg overflow-hidden shadow-[inset_0_0_0_2px_rgba(0,0,0,.35)] ${online?.me === 1 ? 'rotate-180' : ''}`}>
           <div className="absolute inset-0 grid grid-cols-8 grid-rows-8">
             {Array.from({ length: N * N }, (_, i) => {
               const r = Math.floor(i / N), c = i % N
@@ -154,19 +170,18 @@ export function CheckersGame({ setup, rules, onBack, onAgain }: { setup: Setup; 
               )
             })}
           </div>
-          {/* pieces (they slide between squares) */}
           {pieces.map((p) => {
-            const at = anim?.id === p.id ? anim : p
+            const pos = anim?.id === p.id ? anim : p
             const selected = sel && sameSq(sel, [p.r, p.c])
             const canMove = movable.has(`${p.r},${p.c}`)
             return (
               <div key={p.id} className="absolute pointer-events-none" style={{
-                width: '12.5%', height: '12.5%', left: `${at.c * 12.5}%`, top: `${at.r * 12.5}%`,
+                width: '12.5%', height: '12.5%', left: `${pos.c * 12.5}%`, top: `${pos.r * 12.5}%`,
                 transition: `left ${STEP_MS}ms ease-in-out, top ${STEP_MS}ms ease-in-out, opacity 180ms, transform 180ms`,
                 opacity: fading.has(p.id) ? 0 : 1, transform: fading.has(p.id) ? 'scale(.4)' : 'none', zIndex: anim?.id === p.id ? 5 : 1,
               }}>
                 <div className={`absolute inset-[9%] rounded-full flex items-center justify-center transition-transform duration-200 ${p.side === 1 ? 'man-light' : 'man-dark'}
-                  ${selected ? 'scale-110 man-selected' : canMove && !sel ? 'man-can' : ''}`}>
+                  ${selected ? 'scale-110 man-selected' : canMove && !sel ? 'man-can' : ''} ${online?.me === 1 ? 'rotate-180' : ''}`}>
                   {p.king && <span className="king-crown">♛</span>}
                 </div>
               </div>
@@ -178,7 +193,7 @@ export function CheckersGame({ setup, rules, onBack, onAgain }: { setup: Setup; 
       <div className="text-center text-xs text-white/50 mt-3">
         {rules.mustCapture ? 'חובת אכילה' : 'אכילה לא חובה'} · {rules.flyingKings ? 'מלך עף' : 'מלך צעד אחד'} · {rules.menCaptureBack ? 'אכילה גם אחורה' : 'אכילה רק קדימה'}
       </div>
-      {res && <ResultCard {...res} onAgain={onAgain} onBack={onBack} />}
+      {res && <ResultCard {...res} onAgain={online ? undefined : onAgain} onBack={onBack} />}
     </GameFrame>
   )
 }

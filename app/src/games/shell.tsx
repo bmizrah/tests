@@ -13,8 +13,20 @@ export const LEVELS: { id: Level; label: string; icon: string }[] = [
 export const levelLabel = (l: Level) => LEVELS.find((x) => x.id === l)!.label
 
 export interface Player { name: string; emoji: string; ai?: Level; memberId?: string }
-/** players[0] moves first. */
-export interface Setup { mode: 'ai' | 'two'; level: Level; players: [Player, Player] }
+/** players[0] moves first. 'online' = each on their own phone (`rival` = the other member's id). */
+export interface Setup { mode: 'ai' | 'two' | 'online'; level: Level; players: [Player, Player]; rival?: string; meFirst?: boolean }
+
+/** A game between two phones, as the game screen needs it. */
+export interface Online {
+  moves: (number | string)[]
+  me: 0 | 1
+  status: 'invited' | 'playing' | 'over' | 'declined' | 'cancelled'
+  winner?: 0 | 1 | null
+  resigned?: string
+  rules?: { mustCapture: boolean; flyingKings: boolean; menCaptureBack: boolean }
+  send: (move: number | string) => void
+  leave: () => void
+}
 
 export const computer = (level: Level): Player => ({ name: `המחשב (${levelLabel(level)})`, emoji: '🤖', ai: level })
 export const asPlayer = (m: Member): Player => ({ name: m.name, emoji: m.emoji, memberId: m.id })
@@ -43,16 +55,20 @@ export function SetupSheet({ me, title, art, onStart, onClose, extra }: {
 }) {
   const { state } = useStore()
   const others = state.members.filter((m) => m.id !== me.id)
-  const [mode, setMode] = useState<'ai' | 'two'>(() => (localStorage.getItem('games-mode') as 'ai' | 'two') || 'ai')
+  const [mode, setMode] = useState<'ai' | 'two' | 'online'>(() => (localStorage.getItem('games-mode') as 'ai' | 'two' | 'online') || 'ai')
   const [level, setLevel] = useState<Level>(() => (localStorage.getItem('games-level') as Level) || 'medium')
   const [meFirst, setMeFirst] = useState(true)
-  const [rival, setRival] = useState<string>('guest')
+  const firstKid = others.find((m) => m.role !== 'parent')?.id ?? others[0]?.id ?? 'guest'
+  const [rival, setRival] = useState<string>(() => (localStorage.getItem('games-mode') === 'online' ? firstKid : 'guest'))
+  const online = mode === 'online'
+  const pickable = online ? others : others
   const start = () => {
     try { localStorage.setItem('games-mode', mode); localStorage.setItem('games-level', level) } catch { /* ignore */ }
     const rm = others.find((m) => m.id === rival)
+    if (online && !rm) return
     const other = mode === 'ai' ? computer(level) : rm ? asPlayer(rm) : { name: 'אורח/ת', emoji: '🙂' }
     const mine = asPlayer(me)
-    onStart({ mode, level, players: meFirst ? [mine, other] : [other, mine] })
+    onStart({ mode, level, players: meFirst ? [mine, other] : [other, mine], rival: rm?.id, meFirst })
   }
   const chip = (on: boolean) => `rounded-2xl border-2 transition ${on ? 'border-white bg-white/20' : 'border-white/15 bg-white/5'}`
   return (
@@ -65,12 +81,15 @@ export function SetupSheet({ me, title, art, onStart, onClose, extra }: {
           <button onClick={onClose} className="w-9 h-9 rounded-full bg-white/10" aria-label="סגירה">✕</button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 mb-5">
-          <button onClick={() => setMode('ai')} className={`${chip(mode === 'ai')} p-3 text-center`}>
-            <div className="text-3xl mb-1">🤖</div><div className="font-bold">נגד המחשב</div>
+        <div className="grid grid-cols-3 gap-2 mb-5">
+          <button onClick={() => setMode('ai')} className={`${chip(mode === 'ai')} p-2.5 text-center`}>
+            <div className="text-3xl mb-1">🤖</div><div className="font-bold text-sm leading-tight">נגד המחשב</div>
           </button>
-          <button onClick={() => setMode('two')} className={`${chip(mode === 'two')} p-3 text-center`}>
-            <div className="text-3xl mb-1">👥</div><div className="font-bold">שניים בטלפון אחד</div>
+          <button onClick={() => setMode('two')} className={`${chip(mode === 'two')} p-2.5 text-center`}>
+            <div className="text-3xl mb-1">👥</div><div className="font-bold text-sm leading-tight">שניים בטלפון אחד</div>
+          </button>
+          <button onClick={() => { setMode('online'); if (rival === 'guest') setRival(others.find((m) => m.role !== 'parent')?.id ?? others[0]?.id ?? 'guest') }} className={`${chip(online)} p-2.5 text-center`}>
+            <div className="text-3xl mb-1">📱</div><div className="font-bold text-sm leading-tight">כל אחד בטלפון שלו</div>
           </button>
         </div>
 
@@ -87,16 +106,18 @@ export function SetupSheet({ me, title, art, onStart, onClose, extra }: {
           </>
         ) : (
           <>
-            <div className="text-sm text-white/70 mb-2">עם מי משחקים?</div>
+            <div className="text-sm text-white/70 mb-2">{online ? 'את מי להזמין? (יקבל/תקבל הודעה בטלפון)' : 'עם מי משחקים?'}</div>
             <div className="flex flex-wrap gap-2 mb-5">
-              {others.map((m) => (
+              {pickable.map((m) => (
                 <button key={m.id} onClick={() => setRival(m.id)} className={`${chip(rival === m.id)} px-3 py-2 flex items-center gap-2`}>
                   <span className="text-xl">{m.emoji}</span><span className="font-semibold">{m.name}</span>
                 </button>
               ))}
-              <button onClick={() => setRival('guest')} className={`${chip(rival === 'guest')} px-3 py-2 flex items-center gap-2`}>
-                <span className="text-xl">🙂</span><span className="font-semibold">אורח/ת</span>
-              </button>
+              {!online && (
+                <button onClick={() => setRival('guest')} className={`${chip(rival === 'guest')} px-3 py-2 flex items-center gap-2`}>
+                  <span className="text-xl">🙂</span><span className="font-semibold">אורח/ת</span>
+                </button>
+              )}
             </div>
           </>
         )}
@@ -109,8 +130,8 @@ export function SetupSheet({ me, title, art, onStart, onClose, extra }: {
           </button>
         </div>
         {extra}
-        <button onClick={start} className="w-full rounded-2xl bg-gradient-to-l from-amber-400 to-orange-500 text-slate-900 font-extrabold text-lg py-3.5 shadow-lg shadow-orange-500/30 active:scale-[.98]">
-          ▶ יאללה, מתחילים!
+        <button onClick={start} disabled={online && rival === 'guest'} className="w-full disabled:opacity-40 rounded-2xl bg-gradient-to-l from-amber-400 to-orange-500 text-slate-900 font-extrabold text-lg py-3.5 shadow-lg shadow-orange-500/30 active:scale-[.98]">
+          {online ? '📨 לשלוח הזמנה' : '▶ יאללה, מתחילים!'}
         </button>
       </div>
     </div>
@@ -140,7 +161,7 @@ export const IconBtn = ({ onClick, label, disabled, children }: { onClick: () =>
 )
 
 /** The two players; the one whose turn it is glows. `token` = how their pieces look. */
-export function PlayersBar({ players, turn, tokens, thinking, over }: { players: [Player, Player]; turn: 0 | 1; tokens: [ReactNode, ReactNode]; thinking?: boolean; over?: boolean }) {
+export function PlayersBar({ players, turn, tokens, thinking, over, me }: { players: [Player, Player]; turn: 0 | 1; tokens: [ReactNode, ReactNode]; thinking?: boolean; over?: boolean; me?: 0 | 1 }) {
   return (
     <div className="grid grid-cols-2 gap-2 mb-4">
       {players.map((p, i) => {
@@ -149,8 +170,8 @@ export function PlayersBar({ players, turn, tokens, thinking, over }: { players:
           <div key={i} className={`rounded-2xl p-2.5 flex items-center gap-2 border transition-all duration-300 ${on ? 'bg-white/15 border-white/40 shadow-[0_0_24px_rgba(251,191,36,.35)]' : 'bg-white/5 border-white/10 opacity-70'}`}>
             <span className="text-2xl">{p.emoji}</span>
             <div className="flex-1 min-w-0">
-              <div className="font-bold truncate text-sm">{p.name}</div>
-              <div className="text-[11px] text-white/70 h-4">{on ? (p.ai && thinking ? <span className="thinking">חושב</span> : 'התור שלך') : ''}</div>
+              <div className="font-bold truncate text-sm">{p.name}{me === i ? ' (את/ה)' : ''}</div>
+              <div className="text-[11px] text-white/70 h-4">{on ? (p.ai && thinking ? <span className="thinking">חושב</span> : me !== undefined && me !== i ? 'משחק/ת…' : 'התור שלך') : ''}</div>
             </div>
             <span className="shrink-0">{tokens[i]}</span>
           </div>
@@ -161,7 +182,7 @@ export function PlayersBar({ players, turn, tokens, thinking, over }: { players:
 }
 
 /** Win / lose / draw card over the board. */
-export function ResultCard({ text, sub, emoji, celebrate, onAgain, onBack }: { text: string; sub?: string; emoji: string; celebrate?: boolean; onAgain: () => void; onBack: () => void }) {
+export function ResultCard({ text, sub, emoji, celebrate, onAgain, onBack }: { text: string; sub?: string; emoji: string; celebrate?: boolean; onAgain?: () => void; onBack: () => void }) {
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-6 animate-[fadein_.3s_ease-out]">
       {celebrate && <Sparkles />}
@@ -170,7 +191,7 @@ export function ResultCard({ text, sub, emoji, celebrate, onAgain, onBack }: { t
         <div className="text-2xl font-extrabold mb-1">{text}</div>
         {sub && <div className="text-sm text-slate-500 mb-4">{sub}</div>}
         <div className="grid gap-2 mt-4">
-          <button onClick={onAgain} className="rounded-2xl bg-gradient-to-l from-indigo-600 to-violet-600 text-white font-bold py-3 active:scale-[.98]">🔁 עוד משחק</button>
+          {onAgain && <button onClick={onAgain} className="rounded-2xl bg-gradient-to-l from-indigo-600 to-violet-600 text-white font-bold py-3 active:scale-[.98]">🔁 עוד משחק</button>}
           <button onClick={onBack} className="rounded-2xl bg-slate-100 font-semibold py-2.5 active:scale-[.98]">למשחקים</button>
         </div>
       </div>
@@ -185,9 +206,18 @@ function Sparkles() {
 }
 
 /** The text and emoji for the end of a game, from `me`'s point of view when only one human plays. */
-export function resultText(setup: Setup, winner: 0 | 1 | null): { text: string; sub?: string; emoji: string; celebrate: boolean } {
+export function resultText(setup: Setup, winner: 0 | 1 | null, online?: Online): { text: string; sub?: string; emoji: string; celebrate: boolean } {
   if (winner === null) return { text: 'תיקו!', sub: 'משחק צמוד 🤝', emoji: '🤝', celebrate: false }
   const w = setup.players[winner]
+  if (online) {
+    const other = setup.players[online.me === 0 ? 1 : 0]
+    if (online.resigned) return online.resigned === other.memberId
+      ? { text: 'ניצחת! 🏆', sub: `${other.name} ויתר/ה`, emoji: '🏆', celebrate: true }
+      : { text: 'ויתרת הפעם', sub: 'אפשר להזמין שוב מתי שרוצים', emoji: '🏳️', celebrate: false }
+    return winner === online.me
+      ? { text: 'ניצחת! 🏆', sub: `ניצחת את ${other.name}`, emoji: '🏆', celebrate: true }
+      : { text: `${other.name} ניצח/ה הפעם`, sub: 'משחק יפה! אולי משחק חוזר? 💪', emoji: '👏', celebrate: false }
+  }
   if (setup.mode === 'ai') {
     return w.ai
       ? { text: 'המחשב ניצח הפעם', sub: 'עוד ניסיון? כל משחק מלמד משהו 💪', emoji: '🤖', celebrate: false }

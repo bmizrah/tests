@@ -1,0 +1,63 @@
+/**
+ * 📱 Games between two phones: a match lives in the shared family state (`state.matches`), every move goes
+ * through the server, which replays the game and accepts only legal moves. Shared by browser and server.
+ */
+import * as C from './checkers'
+import * as F from './fourRow'
+import type { Match } from '../types'
+
+export type GameId = Match['game']
+export const GAME_TITLE: Record<GameId, string> = { checkers: 'דמקה', fourRow: 'ארבע בשורה' }
+
+// ---- checkers moves as text: "r,c;r,c;r,c" (from, then every landing square) ----
+export const encodeMove = (m: C.Move) => [m.from, ...m.path].map(([r, c]) => `${r},${c}`).join(';')
+const sqs = (s: string) => s.split(';').map((x) => x.split(',').map(Number) as C.Sq)
+
+/** The checkers position after these moves (null if one of them isn't legal), and whose turn it is. */
+export function replayCheckers(moves: string[], rules: C.Rules) {
+  let board = C.startBoard(), side: C.Side = 1, quiet = 0
+  const boards: C.Board[] = [board]
+  const decoded: C.Move[] = []
+  for (const code of moves) {
+    const want = sqs(code)
+    const m = C.legalMoves(board, side, rules).find((x) => [x.from, ...x.path].length === want.length && [x.from, ...x.path].every(([r, c], i) => r === want[i][0] && c === want[i][1]))
+    if (!m) return null
+    const king = board[m.from[0]][m.from[1]]!.king
+    quiet = m.captured.length || !king ? 0 : quiet + 1
+    board = C.applyMove(board, m)
+    side = (-side) as C.Side
+    boards.push(board)
+    decoded.push(m)
+  }
+  const legal = C.legalMoves(board, side, rules)
+  const draw = quiet >= 40
+  const over = !legal.length || draw
+  // winner: 0 = the player who moved first
+  const winner: 0 | 1 | null = draw || !over ? null : side === 1 ? 1 : 0
+  return { board, side, quiet, boards, decoded, over, winner }
+}
+
+export function replayFourRow(moves: number[]) {
+  let board = F.emptyBoard()
+  for (let i = 0; i < moves.length; i++) {
+    const c = moves[i]
+    if (!Number.isInteger(c) || c < 0 || c >= F.COLS || F.landingRow(board, c) < 0 || F.winLine(board)) return null
+    board = F.drop(board, c, ((i % 2) + 1) as 1 | 2)
+  }
+  const win = F.winLine(board)
+  const over = !!win || F.isFull(board)
+  return { board, win, over, winner: win ? ((win.p - 1) as 0 | 1) : null }
+}
+
+/** Is it over, and who won – straight from the moves. */
+export function matchOutcome(m: Match): { over: boolean; winner: 0 | 1 | null } | null {
+  if (m.game === 'fourRow') {
+    const r = replayFourRow(m.moves as number[])
+    return r && { over: r.over, winner: r.winner }
+  }
+  const r = replayCheckers(m.moves as string[], m.rules ?? C.DEFAULT_RULES)
+  return r && { over: r.over, winner: r.winner }
+}
+
+export const turnOf = (m: Match): 0 | 1 => (m.moves.length % 2) as 0 | 1
+export const myIndex = (m: Match, memberId: string): 0 | 1 | -1 => (m.players[0] === memberId ? 0 : m.players[1] === memberId ? 1 : -1)

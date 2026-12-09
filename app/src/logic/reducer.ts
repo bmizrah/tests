@@ -11,7 +11,8 @@ import {
   addMonths, allowancePaid, convertedInMonth, monthKey, depositValue, giftFor, round2, savingsInvested, unitsHeld, advanceLimit, walletBalance,
 } from '../lib/wallet'
 import { createSeed, defaultWallet } from '../seed'
-import type { Activity, AppState, Reminder, Completion, FamilyGoal, LedgerEntry, Reward, ShoppingItem, Task, WalletSettings } from '../types'
+import { matchOutcome, myIndex, turnOf } from '../games/matches'
+import type { Activity, AppState, Match, Reminder, Completion, FamilyGoal, LedgerEntry, Reward, ShoppingItem, Task, WalletSettings } from '../types'
 import { clockNow, syncClock } from '../lib/clock'
 
 export const MENTOR_POINTS = 20
@@ -89,6 +90,11 @@ export type Action =
   | { type: 'removeReminder'; id: string }
   | { type: 'reminderCheck'; id: string; memberId: string; item: string; on: boolean }
   | { type: 'reminderDone'; id: string; memberId: string; done: boolean }
+  // 📱 games between phones
+  | { type: 'matchInvite'; from: string; to: string; game: Match['game']; fromFirst: boolean; rules?: Match['rules'] }
+  | { type: 'matchAnswer'; id: string; memberId: string; accept: boolean }
+  | { type: 'matchMove'; id: string; memberId: string; move: number | string }
+  | { type: 'matchLeave'; id: string; memberId: string }
   // testing
   | { type: 'resetActivity' }
   | { type: 'timeTravel'; days: number }
@@ -110,6 +116,7 @@ export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
   'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra', 'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver', 'announce', 'removeAnnouncement', 'announceSeen', 'sendKudos', 'kudosSeen', 'setProfile', 'setMember', 'saveDate', 'removeDate', 'goalReached',
   'saveReminder', 'removeReminder', 'reminderCheck', 'reminderDone',
+  'matchInvite', 'matchAnswer', 'matchMove', 'matchLeave',
   'resetActivity', 'timeTravel',
 ])
 
@@ -691,6 +698,45 @@ export function reducer(state: AppState, a: Action): AppState {
           return { ...r, checked: { ...r.checked, [a.memberId]: a.on ? [...mine, a.item] : mine } }
         }),
       }
+    case 'matchInvite': {
+      const member = (id: string) => state.members.some((m) => m.id === id)
+      if (!member(a.from) || !member(a.to) || a.from === a.to || (a.game !== 'checkers' && a.game !== 'fourRow')) return state
+      const r = a.rules
+      const x: Match = {
+        id: uid(), game: a.game, players: a.fromFirst ? [a.from, a.to] : [a.to, a.from], by: a.from, status: 'invited', moves: [],
+        ...(a.game === 'checkers' ? { rules: { mustCapture: r?.mustCapture !== false, flyingKings: r?.flyingKings !== false, menCaptureBack: r?.menCaptureBack !== false } } : {}),
+        at: clockNow(), updatedAt: clockNow(),
+      }
+      // Keep what's still going, and finished games for 3 days.
+      const keep = (state.matches ?? []).filter((m) => m.status === 'playing' ? m.updatedAt > clockNow() - 30 * 864e5
+        : m.status === 'invited' ? m.at > clockNow() - 2 * 864e5 : m.updatedAt > clockNow() - 3 * 864e5)
+      return { ...state, matches: [...keep, x].slice(-40) }
+    }
+    case 'matchAnswer':
+    case 'matchMove':
+    case 'matchLeave': {
+      const m = (state.matches ?? []).find((x) => x.id === a.id)
+      if (!m) return state
+      const me = myIndex(m, a.memberId)
+      if (me < 0) return state
+      let next: Match | null = null
+      if (a.type === 'matchAnswer') {
+        if (m.status !== 'invited' || m.by === a.memberId) return state
+        next = { ...m, status: a.accept ? 'playing' : 'declined', updatedAt: clockNow() }
+      } else if (a.type === 'matchLeave') {
+        if (m.status === 'invited') next = { ...m, status: m.by === a.memberId ? 'cancelled' : 'declined', updatedAt: clockNow() }
+        else if (m.status === 'playing') next = { ...m, status: 'over', winner: me === 0 ? 1 : 0, resigned: a.memberId, updatedAt: clockNow() }
+        else return state
+      } else {
+        if (m.status !== 'playing' || turnOf(m) !== me) return state
+        if (m.game === 'fourRow' ? typeof a.move !== 'number' : typeof a.move !== 'string' || a.move.length > 200) return state
+        const moved = { ...m, moves: [...m.moves, a.move], updatedAt: clockNow() }
+        const out = matchOutcome(moved)
+        if (!out) return state // not a legal move
+        next = out.over ? { ...moved, status: 'over', winner: out.winner } : moved
+      }
+      return { ...state, matches: (state.matches ?? []).map((x) => (x.id === m.id ? next! : x)) }
+    }
     case 'nudgeSeen':
       return { ...state, nudges: (state.nudges ?? []).map((n) => (n.id === a.id && !n.seenAt ? { ...n, seenAt: clockNow() } : n)) }
     case 'setSavingsGoal': {
