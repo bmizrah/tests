@@ -12,7 +12,7 @@ import webpush from 'web-push'
 import { kvGet, kvSet } from './db'
 import { addDays, dayKey, tasksFor, turnWord, weekSummary } from '../src/lib/game'
 import { badgesOf } from '../src/lib/badges'
-import { GAME_TITLE } from '../src/games/matches'
+import { GAME_TITLE, turnOf } from '../src/games/matches'
 import { dayActivities, missingRides, rideLabel } from '../src/lib/schedule'
 import type { AppState, Member } from '../src/types'
 
@@ -179,11 +179,15 @@ export function afterAction(prev: AppState, next: AppState) {
       out.push([[m.by], 'mine', { title: `🎮 ${name(m.players.find((id) => id !== m.by)!)} מוכן/ה ל${g}!`, body: first === m.by ? 'התור שלך – פותחים' : `${name(first)} פותח/ת`, tag: `match-${m.id}` }])
     } else if (was.status === 'invited' && m.status === 'declined') {
       out.push([[m.by], 'mine', { title: `🎮 ${name(m.players.find((id) => id !== m.by)!)} לא יכול/ה עכשיו`, body: g, tag: `match-${m.id}` }])
+    } else if (m.game === 'ships' && m.status === 'playing' && Object.keys(m.fleets ?? {}).length === 2 && Object.keys(was.fleets ?? {}).length < 2) {
+      out.push([[m.players[0]], 'mine', { title: '🚢 שני הציים מוכנים – התור שלך לירות!', body: `נגד ${name(m.players[1])}`, tag: `match-${m.id}` }])
     } else if (m.moves.length > was.moves.length && m.status === 'playing') {
-      const who = m.players[m.moves.length % 2]
+      const t = turnOf(m)
+      if (t === null) continue
+      const who = m.players[t]
       out.push([[who], 'mine', { title: `🎮 התור שלך ב${g}`, body: `נגד ${name(m.players.find((id) => id !== who)!)}`, tag: `match-${m.id}` }])
     } else if (was.status === 'playing' && m.status === 'over') {
-      const last = m.resigned ?? m.players[(m.moves.length - 1) % 2] // whoever caused the end already knows
+      const last = m.resigned ?? (m.game === 'reversi' ? m.players[m.winner === 1 ? 0 : 1] : m.players[(m.moves.length - 1) % 2]) // whoever caused the end already knows
       const other = m.players.find((id) => id !== last)!
       const text = m.resigned ? `${name(m.resigned)} ויתר/ה – ניצחת! 🏆` : m.winner === null ? 'תיקו 🤝' : m.players[m.winner!] === other ? 'ניצחת! 🏆' : `${name(m.players[m.winner!])} ניצח/ה הפעם`
       out.push([[other], 'mine', { title: `🎮 ${g}: ${text}`, body: `נגד ${name(last)}`, tag: `match-${m.id}` }])
