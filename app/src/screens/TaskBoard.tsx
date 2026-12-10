@@ -278,9 +278,12 @@ export function KidBoard({ member, onEdit, onNew, onSwap }: { member: Member; on
           </div>
           <button onClick={() => onNew({ assignees: [kid.id], kind: 'routine', recurrence: 'daily' })} className="rounded-xl bg-white/20 px-3 py-2 text-sm font-semibold">+ משימה</button>
         </div>
-        <div className="flex flex-wrap gap-1.5 mt-3 text-xs">
+        <div className="grid grid-cols-5 gap-1.5 mt-3">
           {([['routine', routine.length], ['rotation', rotThis.length], ['oneoff', oneoff.length], ['bounty', bounty.length], ['homework', hw.length]] as const).map(([k, n]) => (
-            <span key={k} className="rounded-full bg-white/15 px-2 py-0.5">{KIND_META[k].icon} {KIND_META[k].label} {n}</span>
+            <span key={k} className="min-w-0 rounded-xl bg-white/15 py-1.5 px-0.5 text-center leading-tight">
+              <span className="block text-base font-extrabold"><span className="text-xs">{KIND_META[k].icon}</span> {n}</span>
+              <span className="block text-[10px] opacity-90 truncate">{KIND_META[k].label}</span>
+            </span>
           ))}
         </div>
       </div>
