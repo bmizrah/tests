@@ -6,7 +6,7 @@ import { boom, buzz, setSoundOn, soundOn, splash, unlock, whistle } from './sfx'
 /**
  * 🚢 Submarines – hide your fleet, then take turns firing at the other's sea.
  * Against the computer, phone to phone, or two on one phone (a curtain hides each sea while the phone is passed).
- * Every shot: a crosshair, a falling shell, then an explosion (the hit part of the submarine shows up, burning) or a splash.
+ * Every shot: a crosshair, a falling shell, then an explosion (a burning patch – the submarine shows only once sunk) or a splash.
  */
 
 type Fleets = [Ship[] | null, Ship[] | null]
@@ -138,20 +138,21 @@ function Sea({ fleet, shots, enemy, over, onTap, fx, small, selectable, onShip, 
         const cells = cellsOf(s)
         const hitSeg = cells.map((c, k) => (res?.hits.has(c) ? k : -1)).filter((k) => k >= 0)
         const sunk = !!res?.sunk[i]
-        if (enemy && !sunk && !over && !hitSeg.length) return null
+        // the enemy's submarines stay hidden until they sink – a hit shows only a burning patch, not which way it lies
+        if (enemy && !sunk && !over) return null
         const cls = sunk ? (i === sinking ? 'sub-sinking' : 'sub-sunk') : enemy && over ? 'sub-ghost' : ''
         return (
           <button key={i} onClick={() => onShip?.(i)} disabled={!selectable}
             className={`absolute ${selectable ? 'cursor-pointer active:scale-[.97] transition-transform' : 'pointer-events-none'}`}
             style={{ left: `${s.c * 10 + 0.4}%`, top: `${s.r * 10 + 0.4}%`, width: `${(s.dir === 'h' ? s.size : 1) * 10 - 0.8}%`, height: `${(s.dir === 'v' ? s.size : 1) * 10 - 0.8}%` }}>
-            <Sub ship={s} show={enemy && !sunk && !over ? hitSeg : undefined} hit={hitSeg} cls={cls} />
+            <Sub ship={s} hit={hitSeg} cls={cls} />
             {i === sinking && cells.map((_, k) => <span key={k} className="bubble" style={{ left: `${s.dir === 'h' ? (k + 0.5) * (100 / s.size) : 50}%`, top: `${s.dir === 'v' ? (k + 0.5) * (100 / s.size) : 50}%`, animationDelay: `${300 + k * 120}ms` }} />)}
           </button>
         )
       })}
       {shown.map((c) => (
         <span key={c} className="absolute pointer-events-none flex items-center justify-center z-10" style={box(c)}>
-          {res?.hits.has(c) ? <Fire smolder={sunkCells.has(c)} /> : <span className={`miss ${c === impact ? 'miss-new' : ''}`} />}
+          {res?.hits.has(c) ? <>{enemy && !over && !sunkCells.has(c) && <span className="wreck" />}<Fire smolder={sunkCells.has(c)} /></> : <span className={`miss ${c === impact ? 'miss-new' : ''}`} />}
         </span>
       ))}
       {impact >= 0 && (

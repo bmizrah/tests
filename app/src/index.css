@@ -264,3 +264,7 @@ body { background: #f8fafc; color: #0f172a; -webkit-tap-highlight-color: transpa
 @keyframes chess-arrive { 0% { transform: scale(1.25); } 100% { transform: scale(1); } }
 .chess-dot { position: absolute; width: 30%; height: 30%; border-radius: 9999px; background: rgba(21,128,61,.55); z-index: 2; }
 .chess-capture { position: absolute; inset: 6%; border-radius: 9999px; border: 4px solid rgba(21,128,61,.6); z-index: 2; }
+/* a hit on a hidden enemy submarine: the same round burnt patch whatever part was hit (gives away no direction) */
+.wreck { position: absolute; inset: 6%; border-radius: 9999px; pointer-events: none;
+  background: radial-gradient(circle, #57534e 0 18%, #292524 30%, #1c1917 42%, rgba(124,45,18,.75) 55%, rgba(234,88,12,.25) 66%, rgba(0,0,0,0) 72%);
+  box-shadow: 0 0 10px rgba(234,88,12,.45); }
