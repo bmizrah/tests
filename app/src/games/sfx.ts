@@ -104,3 +104,29 @@ export function ping() {
 }
 
 export const buzz = (pattern: number | number[]) => { try { if (soundOn()) navigator.vibrate?.(pattern) } catch { /* ignore */ } }
+
+/** 🎲 Dice thrown on a wooden board: a few rattles, bounces that get quicker, then they settle. */
+export function diceRoll() {
+  const a = audio(); if (!a) return
+  const t = a.currentTime
+  // rattle in the hand
+  for (let i = 0; i < 5; i++) burst(a, t + i * 0.045, { dur: 0.035, from: 3800 + Math.random() * 1500, to: 2500, vol: 0.12, type: 'bandpass', q: 3 })
+  // two dice bouncing on the board – each hit softer and sooner
+  const hits = [0.3, 0.42, 0.52, 0.6, 0.66, 0.71, 0.75]
+  hits.forEach((h, i) => {
+    for (const die of [0, 1]) {
+      const at = t + h + die * 0.03 + Math.random() * 0.015
+      const v = 0.32 * Math.pow(0.72, i)
+      burst(a, at, { dur: 0.05, from: 2600 + Math.random() * 900, to: 900, vol: v, type: 'bandpass', q: 2.2 })
+      tone(a, at, { dur: 0.06, from: 190 + Math.random() * 40, to: 110, vol: v * 0.7 })
+    }
+  })
+}
+
+/** 🎯 A checker put down on the board. */
+export function clack() {
+  const a = audio(); if (!a) return
+  const t = a.currentTime
+  burst(a, t, { dur: 0.06, from: 2200, to: 700, vol: 0.25, type: 'bandpass', q: 2 })
+  tone(a, t, { dur: 0.07, from: 160, to: 90, vol: 0.2 })
+}

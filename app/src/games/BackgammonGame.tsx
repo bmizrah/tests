@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import { applyStep, bestTurn, diceList, legalSteps, pips, replay, turnCode, type From, type Pos, type Side, type Step, type To } from './backgammon'
 import { randomSeed } from './rng'
+import { clack, diceRoll, setSoundOn, soundOn, unlock } from './sfx'
 import { GameFrame, IconBtn, ResultCard, levelLabel, recordResult, resultText, type Online, type Setup } from './shell'
 
 /**
@@ -133,6 +134,7 @@ export function BackgammonGame({ setup, onBack, onAgain, online }: { setup: Setu
   const [rolled, setRolled] = useState(-1) // the turn number whose dice I've rolled
   const [anim, setAnim] = useState<{ from: Pos; p: Side; steps: Step[]; k: number; n: number } | null>(null)
   const [showResult, setShowResult] = useState(false)
+  const [sound, setSound] = useState(soundOn)
   const recorded = useRef(false)
   const seen = useRef(moves.length)
 
@@ -153,11 +155,15 @@ export function BackgammonGame({ setup, onBack, onAgain, online }: { setup: Setu
     const byOther = online ? last.p !== online.me : !!setup.players[last.p].ai
     if (!byOther) return
     setAnim({ from: rep.positions[rep.positions.length - 2], p: last.p, steps: last.steps, k: 0, n: moves.length })
+    diceRoll()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moves.length])
   useEffect(() => {
     if (!anim) return
-    const t = setTimeout(() => setAnim((a) => (!a || a.n !== anim.n ? a : a.k >= a.steps.length ? null : { ...a, k: a.k + 1 })), anim.k === 0 ? 350 : 420)
+    const t = setTimeout(() => {
+      if (anim.k < anim.steps.length) clack()
+      setAnim((a) => (!a || a.n !== anim.n ? a : a.k >= a.steps.length ? null : { ...a, k: a.k + 1 }))
+    }, anim.k === 0 ? 950 : 420)
     return () => clearTimeout(t)
   }, [anim])
 
@@ -207,7 +213,7 @@ export function BackgammonGame({ setup, onBack, onAgain, online }: { setup: Setu
     }
     setSelected(sources.has(from) && selected !== from ? from : null)
   }
-  const play = (s: Step) => { setPending([...pending, s]); setSelected(null) }
+  const play = (s: Step) => { clack(); setPending([...pending, s]); setSelected(null) }
   const send = () => {
     const code = turnCode(pending)
     setPending([]); setSelected(null)
@@ -219,7 +225,10 @@ export function BackgammonGame({ setup, onBack, onAgain, online }: { setup: Setu
   const lastLog = rep.log[rep.log.length - 1]
   const passNote = rep.log.slice(-2).filter((l) => !l.steps).map((l) => `${setup.players[l.p].name} לא יכול/ה לזוז עם ${l.dice[0]}–${l.dice[1]} – התור עבר`)
   const res = showResult ? resultText(setup, winner, online) : null
-  const actions = online ? <IconBtn label="לוותר" onClick={online.leave} disabled={over}>🏳️</IconBtn> : <IconBtn label="משחק חדש" onClick={onAgain}>🔁</IconBtn>
+  const actions = <>
+    <IconBtn label={sound ? 'בלי צלילים' : 'עם צלילים'} onClick={() => { setSoundOn(!sound); setSound(!sound); if (!sound) unlock() }}>{sound ? '🔊' : '🔇'}</IconBtn>
+    {online ? <IconBtn label="לוותר" onClick={online.leave} disabled={over}>🏳️</IconBtn> : <IconBtn label="משחק חדש" onClick={onAgain}>🔁</IconBtn>}
+  </>
   const showDice = !over && (anim || !humanTurn || myRoll)
   const diceShown = anim ? rep.log.filter((l) => l.steps).slice(-1)[0]?.dice ?? rep.dice : rep.dice
   const usedCount = anim ? anim.k : startDice.length - dice.length
@@ -248,11 +257,11 @@ export function BackgammonGame({ setup, onBack, onAgain, online }: { setup: Setu
             onPoint={(i) => pick(i)} onBar={() => pick('bar')} onTray={() => { const s = fromSel.find((x) => x.to === 'off'); if (s) play(s) }} lastTo={lastTo} />
           {showDice && (
             <div className="absolute top-1/2 -translate-y-1/2 flex gap-1.5 pointer-events-none" style={{ left: `${((RIGHT_X + 300) / W) * 100}%`, transform: 'translate(-50%, -50%)' }}>
-              {diceList(diceShown).map((n, i) => <Die key={`${rep.turnNo}-${i}-${anim?.n ?? ''}`} n={n} used={i < usedCount} rolling={!anim && humanTurn} delay={i * 60} />)}
+              {diceList(diceShown).map((n, i) => <Die key={`${rep.turnNo}-${i}-${anim?.n ?? ''}`} n={n} used={i < usedCount} rolling={!!anim || humanTurn} delay={i * 60} />)}
             </div>
           )}
           {humanTurn && !myRoll && (
-            <button onClick={() => setRolled(rep.turnNo)} className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-2xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-900 font-extrabold px-5 py-2.5 shadow-xl shadow-black/40 active:scale-95 animate-pop"
+            <button onClick={() => { unlock(); diceRoll(); setRolled(rep.turnNo) }} className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-2xl bg-gradient-to-b from-amber-300 to-orange-500 text-slate-900 font-extrabold px-5 py-2.5 shadow-xl shadow-black/40 active:scale-95 animate-pop"
               style={{ left: `${((RIGHT_X + 300) / W) * 100}%` }}>🎲 להטיל</button>
           )}
         </div>
