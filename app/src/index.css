@@ -206,3 +206,61 @@ body { background: #f8fafc; color: #0f172a; -webkit-tap-highlight-color: transpa
 .sonar::before { content: ''; position: absolute; inset: 0; background: conic-gradient(from 0deg, rgba(52,211,153,.55), rgba(52,211,153,0) 25%); animation: sonar 2.4s linear infinite; }
 .sonar > * { position: relative; }
 @keyframes sonar { to { transform: rotate(360deg) } }
+
+/* ---------- 🎯 bul pgia ---------- */
+.bp-safe { border-radius: 1.25rem; background: linear-gradient(180deg, #334155, #0f172a); box-shadow: inset 0 0 0 2px rgba(148,163,184,.35), inset 0 2px 0 rgba(255,255,255,.12), 0 14px 30px -12px rgba(0,0,0,.7); }
+.bp-digit { display: inline-flex; align-items: center; justify-content: center; border-radius: .6rem; font-weight: 900; color: #1c1917;
+  background: linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.03)); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.18); font-variant-numeric: tabular-nums; }
+.bp-digit-on { background: linear-gradient(180deg, #fefce8, #e7e5e4 60%, #a8a29e); box-shadow: 0 2px 0 #57534e, inset 0 1px 0 #fff; }
+.bp-key { height: 3rem; border-radius: .9rem; font-size: 1.35rem; font-weight: 800; color: #fff; background: linear-gradient(180deg, #475569, #1e293b); box-shadow: 0 3px 0 #0f172a, inset 0 1px 0 rgba(255,255,255,.2); transition: transform .08s; }
+.bp-key:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #0f172a; }
+.bp-key:disabled { opacity: .3; }
+.bp-key-ok { background: linear-gradient(180deg, #34d399, #059669); box-shadow: 0 3px 0 #065f46, inset 0 1px 0 rgba(255,255,255,.35); }
+.bp-lamp-bul { background: radial-gradient(circle at 35% 30%, #bbf7d0, #22c55e 55%, #15803d); box-shadow: 0 0 8px rgba(34,197,94,.9); }
+.bp-lamp-hit { background: radial-gradient(circle at 35% 30%, #fef9c3, #facc15 55%, #a16207); box-shadow: 0 0 8px rgba(250,204,21,.8); }
+
+/* ---------- 🔤 guess the word ---------- */
+.balloon { display: inline-block; animation: balloon-bob 2.6s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes balloon-bob { 0%,100% { transform: translateY(0) rotate(-3deg) } 50% { transform: translateY(-5px) rotate(3deg) } }
+.balloon-popped { animation: none; filter: none !important; }
+.balloon-pop { display: inline-block; animation: balloon-pop .6s ease-out forwards; }
+@keyframes balloon-pop { 0% { transform: scale(.4); opacity: 1 } 50% { transform: scale(1.4); opacity: 1 } 100% { transform: scale(.9); opacity: .15 } }
+.wd-slot { display: inline-flex; align-items: center; justify-content: center; font-weight: 900; border-radius: .55rem; color: #fff;
+  border-bottom: 3px solid rgba(255,255,255,.55); background: rgba(255,255,255,.06); }
+.wd-slot-open { background: linear-gradient(180deg, #fff, #fef3c7); color: #7c2d12; border-bottom-color: #f59e0b; animation: mem-pop-plain .35s ease-out; }
+@keyframes mem-pop-plain { 0% { transform: scale(.6) } 60% { transform: scale(1.12) } 100% { transform: scale(1) } }
+.wd-key { height: 2.75rem; border-radius: .7rem; font-size: 1.25rem; font-weight: 800; color: #1e1b4b; background: linear-gradient(180deg, #fff, #e0e7ff); box-shadow: 0 3px 0 #6366f1; }
+.wd-key:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 #6366f1; }
+.wd-key:disabled:not(.wd-key-good):not(.wd-key-bad) { opacity: .45; }
+.wd-key-good { background: linear-gradient(180deg, #4ade80, #16a34a); color: #fff; box-shadow: 0 3px 0 #166534; }
+.wd-key-bad { background: rgba(255,255,255,.08); color: rgba(255,255,255,.3); box-shadow: none; text-decoration: line-through; }
+
+/* ---------- 🎲 backgammon ---------- */
+.bg-board { box-shadow: 0 0 0 10px #4a2a10, 0 0 0 12px #2c1705, 0 24px 40px -10px rgba(0,0,0,.8); margin: 12px 0; }
+.bg-die { width: 2.4rem; height: 2.4rem; border-radius: .55rem; padding: .3rem; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+  background: linear-gradient(145deg, #ffffff, #e7e5e4); box-shadow: 0 4px 0 #a8a29e, 0 8px 14px rgba(0,0,0,.45), inset 0 1px 0 #fff; transition: opacity .3s, transform .3s; }
+.bg-pip { align-self: center; justify-self: center; width: 70%; height: 70%; border-radius: 9999px; background: radial-gradient(circle at 35% 30%, #57534e, #0c0a09); }
+.bg-die-used { opacity: .35; transform: scale(.85); }
+.bg-die-roll { animation: die-roll .7s cubic-bezier(.2,.8,.3,1) both; }
+@keyframes die-roll { 0% { transform: translate(-60px, -30px) rotate(-540deg) scale(.6); opacity: 0 } 60% { transform: translate(4px, 4px) rotate(20deg) scale(1.08); opacity: 1 } 100% { transform: none } }
+.bg-glow { animation: bg-glow 1.2s ease-in-out infinite; }
+@keyframes bg-glow { 0%,100% { stroke-opacity: 1 } 50% { stroke-opacity: .35 } }
+.bg-fresh { animation: bg-fresh .45s ease-out; }
+@keyframes bg-fresh { 0% { transform: scale(1.35); opacity: .3 } 100% { transform: scale(1); opacity: 1 } }
+
+/* ---------- ♟️ chess ---------- */
+.chess-frame { padding: 8px; border-radius: 14px; background: linear-gradient(145deg, #7c4a1e, #3b2410); box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 20px 40px -12px rgba(0,0,0,.8); }
+.chess-light { background: #f0d9b5; }
+.chess-dark { background: #b58863; }
+.chess-last::before { content: ''; position: absolute; inset: 0; background: rgba(250,204,21,.38); }
+.chess-sel::before { content: ''; position: absolute; inset: 0; background: rgba(34,197,94,.45); }
+.chess-check::after { content: ''; position: absolute; inset: 0; background: radial-gradient(circle, rgba(239,68,68,.95) 0 30%, rgba(239,68,68,0) 72%); animation: bg-glow 1s ease-in-out infinite; }
+.chess-piece { position: relative; z-index: 1; line-height: 1; font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", "DejaVu Sans", serif; user-select: none; transition: transform .15s; }
+.chess-w { color: #fffdf7; -webkit-text-stroke: 1.2px #3f3f46; text-shadow: 0 2px 3px rgba(0,0,0,.45); }
+.chess-b { color: #1c1917; -webkit-text-stroke: .6px #78716c; text-shadow: 0 2px 3px rgba(0,0,0,.4), 0 0 1px rgba(255,255,255,.4); }
+.chess-can { filter: drop-shadow(0 0 4px rgba(250,204,21,.85)); }
+.chess-lift { transform: translateY(-4px) scale(1.12); filter: drop-shadow(0 6px 4px rgba(0,0,0,.45)); }
+.chess-arrive { animation: chess-arrive .35s ease-out; }
+@keyframes chess-arrive { 0% { transform: scale(1.25); } 100% { transform: scale(1); } }
+.chess-dot { position: absolute; width: 30%; height: 30%; border-radius: 9999px; background: rgba(21,128,61,.55); z-index: 2; }
+.chess-capture { position: absolute; inset: 6%; border-radius: 9999px; border: 4px solid rgba(21,128,61,.6); z-index: 2; }

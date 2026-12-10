@@ -48,13 +48,19 @@ export interface Reminder {
 /** 📱 A game between two phones. players[0] moves first. Moves: four in a row = column numbers, checkers = "r,c;r,c…". */
 export interface Match {
   id: string
-  game: 'checkers' | 'fourRow' | 'ttt' | 'reversi' | 'ships'
+  game: 'checkers' | 'fourRow' | 'ttt' | 'reversi' | 'ships' | 'memory' | 'bulls' | 'word' | 'backgammon' | 'chess'
   players: [string, string]
   /** Who sent the invitation. */
   by: string
   status: 'invited' | 'playing' | 'over' | 'declined' | 'cancelled'
   moves: (number | string)[]
   rules?: { mustCapture: boolean; flyingKings: boolean; menCaptureBack: boolean }
+  /** 🃏 card count (memory) */
+  level?: 'easy' | 'medium' | 'hard'
+  /** 🎲 the same cards / dice on both phones */
+  seed?: string
+  /** 🎯🔤 each player's hidden code / the word they wrote for the other (by memberId) – play starts once both are in */
+  secrets?: Record<string, string>
   /** 🚢 Each player's hidden fleet (by memberId) – shooting starts once both are in. */
   fleets?: Record<string, { size: number; r: number; c: number; dir: 'h' | 'v' }[]>
   /** At the end: 0 / 1 = that player won, null = a draw. */

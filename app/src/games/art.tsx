@@ -190,3 +190,94 @@ export function MemoryArt() {
     </svg>
   )
 }
+
+export function BullsArt() {
+  return (
+    <svg viewBox="0 0 120 120" className="w-full h-full block" aria-hidden>
+      <defs>
+        <linearGradient id="art-bg-b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#99f6e4" /><stop offset="1" stopColor="#0f766e" /></linearGradient>
+        <linearGradient id="art-safe" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#475569" /><stop offset="1" stopColor="#0f172a" /></linearGradient>
+        <linearGradient id="art-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fefce8" /><stop offset="1" stopColor="#d6d3d1" /></linearGradient>
+      </defs>
+      <rect width="120" height="120" fill="url(#art-bg-b)" />
+      <circle cx="100" cy="18" r="26" fill="rgba(255,255,255,.18)" />
+      <rect x="12" y="22" width="96" height="78" rx="12" fill="url(#art-safe)" stroke="#94a3b8" strokeWidth="2.5" />
+      <rect x="14" y="88" width="92" height="10" rx="5" fill="rgba(0,0,0,.25)" />
+      {['4', '7', '1', '9'].map((d, i) => (
+        <g key={i}>
+          <rect x={20 + i * 21} y="34" width="17" height="24" rx="4" fill="url(#art-tile)" stroke="#78716c" strokeWidth="1" />
+          <text x={28.5 + i * 21} y="52" fontSize="17" fontWeight="900" textAnchor="middle" fill="#1c1917">{d}</text>
+        </g>
+      ))}
+      {[0, 1, 2, 3].map((i) => <circle key={i} cx={34 + i * 17} cy="74" r="6" fill={i < 2 ? '#22c55e' : i === 2 ? '#facc15' : '#1e293b'} stroke="rgba(0,0,0,.4)" />)}
+      {[0, 1].map((i) => <circle key={`g${i}`} cx={34 + i * 17} cy="74" r="9" fill="#22c55e" opacity=".25" />)}
+    </svg>
+  )
+}
+
+export function WordArt() {
+  const balloon = (x: number, y: number, c1: string, c2: string, r: number) => (
+    <g>
+      <path d={`M${x} ${y + 14} q -3 10 2 20 q 3 8 -1 16`} stroke="rgba(255,255,255,.7)" strokeWidth="1.2" fill="none" />
+      <ellipse cx={x} cy={y} rx="11" ry="14" fill={c1} transform={`rotate(${r} ${x} ${y})`} />
+      <ellipse cx={x - 4} cy={y - 5} rx="3" ry="5" fill="rgba(255,255,255,.55)" transform={`rotate(${r} ${x} ${y})`} />
+      <path d={`M${x - 3} ${y + 14} l3 4 l3 -4 z`} fill={c2} />
+    </g>
+  )
+  return (
+    <svg viewBox="0 0 120 120" className="w-full h-full block" aria-hidden>
+      <defs><linearGradient id="art-bg-w" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fde68a" /><stop offset="1" stopColor="#ea580c" /></linearGradient></defs>
+      <rect width="120" height="120" fill="url(#art-bg-w)" />
+      {balloon(26, 26, '#ef4444', '#b91c1c', -10)}{balloon(50, 20, '#3b82f6', '#1d4ed8', 0)}{balloon(74, 26, '#22c55e', '#15803d', 8)}{balloon(97, 22, '#a855f7', '#7e22ce', 14)}
+      {['ת', '', 'ו', 'ל'].map((ch, i) => (
+        <g key={i}>
+          <rect x={14 + i * 24} y="76" width="20" height="26" rx="5" fill={ch ? '#fff' : 'rgba(255,255,255,.35)'} stroke="#9a3412" strokeWidth="1.5" />
+          <text x={24 + i * 24} y="95" fontSize="17" fontWeight="900" textAnchor="middle" fill="#7c2d12">{ch}</text>
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+export function BackgammonArt() {
+  const tri = (x: number, top: boolean, c: string) => <polygon points={top ? `${x},12 ${x + 14},12 ${x + 7},54` : `${x},108 ${x + 14},108 ${x + 7},66`} fill={c} />
+  const chk = (cx: number, cy: number, light: boolean) => (
+    <g><circle cx={cx + 1} cy={cy + 1.5} r="7" fill="rgba(0,0,0,.35)" /><circle cx={cx} cy={cy} r="7" fill={light ? 'url(#art-ivory)' : 'url(#art-ruby)'} stroke={light ? '#9a8458' : '#1c0505'} strokeWidth="1" /><circle cx={cx} cy={cy} r="4" fill="none" stroke="rgba(0,0,0,.25)" strokeWidth=".8" /></g>
+  )
+  return (
+    <svg viewBox="0 0 120 120" className="w-full h-full block" aria-hidden>
+      <defs>
+        <linearGradient id="art-bg-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#7c4a1e" /><stop offset="1" stopColor="#3b2410" /></linearGradient>
+        <radialGradient id="art-ivory" cx=".35" cy=".3"><stop offset="0" stopColor="#fffdf5" /><stop offset="1" stopColor="#bfa478" /></radialGradient>
+        <radialGradient id="art-ruby" cx=".35" cy=".3"><stop offset="0" stopColor="#991b1b" /><stop offset="1" stopColor="#1c0505" /></radialGradient>
+      </defs>
+      <rect width="120" height="120" fill="url(#art-bg-g)" />
+      <rect x="8" y="10" width="104" height="100" rx="4" fill="#166534" />
+      <rect x="57" y="10" width="6" height="100" fill="#5b3412" />
+      {[0, 1, 2].map((i) => tri(10 + i * 15, true, i % 2 ? '#fef3c7' : '#b91c1c'))}
+      {[0, 1, 2].map((i) => tri(65 + i * 15, true, i % 2 ? '#b91c1c' : '#fef3c7'))}
+      {[0, 1, 2].map((i) => tri(10 + i * 15, false, i % 2 ? '#b91c1c' : '#fef3c7'))}
+      {[0, 1, 2].map((i) => tri(65 + i * 15, false, i % 2 ? '#fef3c7' : '#b91c1c'))}
+      {chk(17, 19, false)}{chk(17, 33, false)}{chk(87, 19, true)}{chk(102, 101, true)}{chk(102, 87, true)}{chk(102, 73, true)}{chk(32, 101, false)}
+      <g transform="rotate(-12 40 60)"><rect x="28" y="49" width="22" height="22" rx="5" fill="#fff" stroke="#d6d3d1" /><circle cx="34" cy="55" r="2.2" fill="#111" /><circle cx="39" cy="60" r="2.2" fill="#111" /><circle cx="44" cy="65" r="2.2" fill="#111" /></g>
+      <g transform="rotate(14 82 60)"><rect x="70" y="49" width="22" height="22" rx="5" fill="#fff" stroke="#d6d3d1" />{[[76, 55], [86, 55], [76, 65], [86, 65], [76, 60], [86, 60]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="2.1" fill="#111" />)}</g>
+    </svg>
+  )
+}
+
+export function ChessArt() {
+  return (
+    <svg viewBox="0 0 120 120" className="w-full h-full block" aria-hidden>
+      <defs>
+        <linearGradient id="art-bg-ch" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#cbd5e1" /><stop offset="1" stopColor="#334155" /></linearGradient>
+      </defs>
+      <rect width="120" height="120" fill="url(#art-bg-ch)" />
+      <g transform="translate(14 44) skewX(-8)">
+        {Array.from({ length: 16 }, (_, i) => <rect key={i} x={(i % 4) * 24} y={Math.floor(i / 4) * 16} width="24" height="16" fill={(i + Math.floor(i / 4)) % 2 ? '#b58863' : '#f0d9b5'} />)}
+        <rect x="0" y="0" width="96" height="64" fill="none" stroke="#5b3412" strokeWidth="3" />
+      </g>
+      <text x="42" y="84" fontSize="54" textAnchor="middle" fill="#fff" stroke="#1f2937" strokeWidth="1.6" style={{ fontFamily: 'serif' }}>{'♞︎'}</text>
+      <text x="80" y="72" fontSize="46" textAnchor="middle" fill="#1f2937" stroke="#e5e7eb" strokeWidth="1" style={{ fontFamily: 'serif' }}>{'♛︎'}</text>
+    </svg>
+  )
+}

@@ -30,6 +30,12 @@ export interface Online {
   /** 🚢 both fleets in player order (null = not placed yet), and hiding mine */
   fleets?: [Ship[] | null, Ship[] | null]
   sendFleet?: (fleet: Ship[]) => void
+  /** 🃏 card count, 🎲 shared cards / dice */
+  level?: Level
+  seed?: string
+  /** 🎯🔤 each player's hidden code / written word, in player order (null = not yet), and hiding mine */
+  secrets?: [string | null, string | null]
+  sendSecret?: (secret: string) => void
   /** 🔁 shown on the result card: the score so far and "play again" */
   extra?: ReactNode
 }
@@ -64,9 +70,9 @@ const MODE_INFO: Record<Mode, { icon: string; label: string }> = {
   online: { icon: '📱', label: 'כל אחד בטלפון שלו' },
 }
 
-export function SetupSheet({ me, title, art, onStart, onClose, extra, modes = ['ai', 'two', 'online'], levelNames, levelTitle = 'רמה' }: {
+export function SetupSheet({ me, title, art, onStart, onClose, extra, modes = ['ai', 'two', 'online'], levelNames, levelTitle = 'רמה', levelIn = ['ai', 'solo'] }: {
   me: Member; title: string; art: ReactNode; onStart: (s: Setup) => void; onClose: () => void; extra?: ReactNode
-  modes?: Mode[]; levelNames?: Partial<Record<Level, string>>; levelTitle?: string
+  modes?: Mode[]; levelNames?: Partial<Record<Level, string>>; levelTitle?: string; levelIn?: Mode[]
 }) {
   const { state } = useStore()
   const others = state.members.filter((m) => m.id !== me.id)
@@ -90,7 +96,7 @@ export function SetupSheet({ me, title, art, onStart, onClose, extra, modes = ['
     onStart({ mode, level, players: meFirst ? [mine, other] : [other, mine], rival: rm?.id, meFirst })
   }
   const chip = (on: boolean) => `rounded-2xl border-2 transition ${on ? 'border-white bg-white/20' : 'border-white/15 bg-white/5'}`
-  const showLevel = mode === 'ai' || mode === 'solo' || (levelNames && mode === 'two')
+  const showLevel = levelIn.includes(mode)
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
       <div className="w-full max-w-md rounded-t-[2rem] sm:rounded-[2rem] bg-gradient-to-b from-slate-900 to-indigo-950 text-white p-5 pb-8 shadow-2xl border border-white/10 max-h-[92vh] overflow-y-auto"

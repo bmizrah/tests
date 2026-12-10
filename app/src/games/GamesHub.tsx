@@ -2,10 +2,14 @@ import { useState, type ReactNode } from 'react'
 import { useStore } from '../store'
 import { clockNow } from '../lib/clock'
 import type { Match, Member } from '../types'
-import { GAME_TITLE, myIndex, rematchAfter, seriesScore, turnOf } from './matches'
+import { GAME_TITLE, myIndex, needsSetup, rematchAfter, seriesScore, turnOf } from './matches'
 import { DEFAULT_RULES, type Rules } from './checkers'
 import { CheckersGame } from './CheckersGame'
-import { CheckersArt, FourRowArt, MemoryArt, ReversiArt, ShipsArt, TttArt } from './art'
+import { BackgammonArt, BullsArt, CheckersArt, ChessArt, FourRowArt, MemoryArt, ReversiArt, ShipsArt, TttArt, WordArt } from './art'
+import { BullsGame } from './BullsGame'
+import { WordGame } from './WordGame'
+import { BackgammonGame } from './BackgammonGame'
+import { ChessGame } from './ChessGame'
 import { TttGame } from './TttGame'
 import { ReversiGame } from './ReversiGame'
 import { ShipsGame } from './ShipsGame'
@@ -15,15 +19,19 @@ import { LEVELS, SetupSheet, asPlayer, readStats, type Online, type Player, type
 
 /** 🎮 The games room: games for the whole family – against each other on one phone, or against the computer. */
 
-type GameId = 'checkers' | 'fourRow' | 'ttt' | 'reversi' | 'ships' | 'memory'
+type GameId = Match['game']
 type Mode = Setup['mode']
-const GAMES: { id: GameId; title: string; blurb: string; art: () => ReactNode; tint: string; modes?: Mode[]; levelNames?: Partial<Record<'easy' | 'medium' | 'hard', string>>; levelTitle?: string }[] = [
+const GAMES: { id: GameId; title: string; blurb: string; art: () => ReactNode; tint: string; modes?: Mode[]; levelNames?: Partial<Record<'easy' | 'medium' | 'hard', string>>; levelTitle?: string; levelIn?: Mode[] }[] = [
+  { id: 'chess', title: 'שחמט', blurb: 'מלך המשחקים – מט למלך של היריב', art: () => <ChessArt />, tint: 'from-slate-400/30 to-slate-800/40' },
+  { id: 'backgammon', title: 'שש בש', blurb: 'קוביות, אבנים ומרוץ הביתה', art: () => <BackgammonArt />, tint: 'from-amber-700/30 to-red-900/30' },
   { id: 'checkers', title: 'דמקה', blurb: 'הקלאסיקה – לאכול, להגיע לסוף ולהפוך למלך', art: () => <CheckersArt />, tint: 'from-amber-500/30 to-orange-700/30' },
   { id: 'ships', title: 'צוללות', blurb: 'מסתירים צי ויורים – מי יטביע ראשון?', art: () => <ShipsArt />, tint: 'from-cyan-500/30 to-blue-800/30' },
   { id: 'reversi', title: 'רברסי', blurb: 'סוגרים שורה – והאבנים מתהפכות לצבע שלך', art: () => <ReversiArt />, tint: 'from-emerald-500/30 to-green-800/30' },
   { id: 'fourRow', title: 'ארבע בשורה', blurb: 'מפילים דסקיות – ארבע בשורה מנצח', art: () => <FourRowArt />, tint: 'from-sky-500/30 to-blue-700/30' },
   { id: 'ttt', title: 'איקס-עיגול', blurb: 'שלושה בשורה – קצר, מהיר ומתאים לכולם', art: () => <TttArt />, tint: 'from-violet-500/30 to-purple-800/30' },
-  { id: 'memory', title: 'זיכרון', blurb: 'הופכים קלפים ומחפשים זוגות', art: () => <MemoryArt />, tint: 'from-pink-500/30 to-rose-800/30', modes: ['solo', 'two'], levelNames: { easy: '12 קלפים', medium: '16 קלפים', hard: '24 קלפים' }, levelTitle: 'כמה קלפים?' },
+  { id: 'memory', title: 'זיכרון', blurb: 'הופכים קלפים ומחפשים זוגות', art: () => <MemoryArt />, tint: 'from-pink-500/30 to-rose-800/30', modes: ['solo', 'two', 'online'], levelNames: { easy: '12 קלפים', medium: '16 קלפים', hard: '24 קלפים' }, levelTitle: 'כמה קלפים?', levelIn: ['solo', 'two', 'online'] },
+  { id: 'bulls', title: 'בול פגיעה', blurb: 'מפצחים קוד סודי של 4 ספרות', art: () => <BullsArt />, tint: 'from-teal-400/30 to-teal-900/40', modes: ['solo', 'ai', 'online'], levelIn: ['ai'] },
+  { id: 'word', title: 'נחש את המילה', blurb: 'אות אחרי אות – לפני שהבלונים מתפוצצים', art: () => <WordArt />, tint: 'from-amber-400/30 to-orange-700/30', modes: ['solo', 'two', 'online'], levelNames: { easy: 'מילים קצרות', medium: 'בינוניות', hard: 'ארוכות' }, levelTitle: 'איזה מילים?', levelIn: ['solo'] },
 ]
 
 function readRules(): Rules {
@@ -45,7 +53,7 @@ export function GamesEntry({ member }: { member: Member }) {
         </div>
         <div className="flex-1">
           <div className="text-xl font-extrabold">🎮 משחקים {waiting > 0 && <span className="align-middle text-xs font-bold bg-amber-400 text-slate-900 rounded-full px-2 py-0.5 animate-pulse">{waiting} מחכים לך</span>}</div>
-          <div className="text-sm text-white/80">6 משחקים – דמקה, צוללות, רברסי ועוד · לבד, יחד או נגד המחשב</div>
+          <div className="text-sm text-white/80">{GAMES.length} משחקים – שחמט, שש בש, דמקה, צוללות ועוד · לבד, יחד או נגד המחשב</div>
         </div>
         <span className="text-2xl">‹</span>
       </button>
@@ -84,6 +92,10 @@ export function GamesHub({ member, onClose }: { member: Member; onClose: () => v
       case 'reversi': return <ReversiGame {...p} />
       case 'ships': return <ShipsGame {...p} />
       case 'memory': return <MemoryGame {...p} />
+      case 'bulls': return <BullsGame {...p} />
+      case 'word': return <WordGame {...p} />
+      case 'backgammon': return <BackgammonGame {...p} />
+      case 'chess': return <ChessGame {...p} />
     }
   }
 
@@ -136,12 +148,12 @@ export function GamesHub({ member, onClose }: { member: Member; onClose: () => v
       </div>
 
       {game && (
-        <SetupSheet me={member} title={game.title} art={game.art()} onClose={() => setPicking(null)} modes={game.modes} levelNames={game.levelNames} levelTitle={game.levelTitle}
+        <SetupSheet me={member} title={game.title} art={game.art()} onClose={() => setPicking(null)} modes={game.modes} levelNames={game.levelNames} levelTitle={game.levelTitle} levelIn={game.levelIn}
           onStart={(setup) => {
             setPicking(null)
             if (setup.mode === 'online') {
               const after = clockNow() - 60_000
-              dispatch({ type: 'matchInvite', from: member.id, to: setup.rival!, game: game.id as Match['game'], fromFirst: setup.meFirst !== false, rules: game.id === 'checkers' ? rules : undefined })
+              dispatch({ type: 'matchInvite', from: member.id, to: setup.rival!, game: game.id, fromFirst: setup.meFirst !== false, rules: game.id === 'checkers' ? rules : undefined, level: game.id === 'memory' ? setup.level : undefined })
               setOnlineOpen({ rival: setup.rival, game: game.id, after })
             } else setPlaying({ id: game.id, setup, round: 0 })
           }}
@@ -163,8 +175,7 @@ export function GamesHub({ member, onClose }: { member: Member; onClose: () => v
 /** An invitation to me, or a game where it's my turn. */
 const needsMe = (m: Match, me: string) => {
   const i = myIndex(m, me)
-  const placing = m.game === 'ships' && m.status === 'playing' && !m.fleets?.[me]
-  return i >= 0 && ((m.status === 'invited' && m.by !== me) || placing || (m.status === 'playing' && turnOf(m) === i))
+  return i >= 0 && ((m.status === 'invited' && m.by !== me) || needsSetup(m, me) || (m.status === 'playing' && turnOf(m) === i))
 }
 
 function OnlineLobby({ member, onOpen }: { member: Member; onOpen: (id: string) => void }) {
@@ -182,7 +193,8 @@ function OnlineLobby({ member, onOpen }: { member: Member; onOpen: (id: string) 
           const other = name(m.players.find((id) => id !== member.id)!)
           const me = myIndex(m, member.id)
           const invitedMe = m.status === 'invited' && m.by !== member.id
-          const placing = m.game === 'ships' && m.status === 'playing' && !m.fleets?.[member.id]
+          const placing = needsSetup(m, member.id)
+          const SETUP_TEXT: Partial<Record<GameId, [string, string]>> = { ships: ['🚢 סדר/י את הצי שלך', 'מסדר/ת את הצי'], bulls: ['🔐 בחר/י קוד סודי', 'בוחר/ת קוד'], word: ['✍️ כתוב/כתבי מילה', 'כותב/ת מילה'] }
           const myTurn = placing || (m.status === 'playing' && turnOf(m) === me)
           return (
             <div key={m.id} className={`rounded-2xl p-3 flex items-center gap-3 border ${invitedMe || myTurn ? 'bg-amber-400/15 border-amber-300/50' : 'bg-white/5 border-white/10'}`}>
@@ -190,7 +202,7 @@ function OnlineLobby({ member, onOpen }: { member: Member; onOpen: (id: string) 
               <button className="flex-1 min-w-0 text-right" onClick={() => m.status === 'playing' && onOpen(m.id)} disabled={m.status !== 'playing'}>
                 <div className="font-bold">{GAME_TITLE[m.game]} {invitedMe ? `– ${other?.name} ${m.rematchOf ? 'רוצה עוד סיבוב!' : 'מזמין/ה אותך!'}` : `נגד ${other?.name}`}</div>
                 <div className={`text-xs ${myTurn ? 'text-amber-300 font-bold' : 'text-white/60'}`}>
-                  {invitedMe ? 'רוצה לשחק?' : m.status === 'invited' ? 'מחכים שיאשר/תאשר…' : placing ? '🚢 סדר/י את הצי שלך' : myTurn ? '⭐ התור שלך – לחצו לשחק' : m.game === 'ships' && turnOf(m) === null ? `${other?.name} מסדר/ת את הצי` : `התור של ${other?.name}`}
+                  {invitedMe ? 'רוצה לשחק?' : m.status === 'invited' ? 'מחכים שיאשר/תאשר…' : placing ? SETUP_TEXT[m.game]![0] : myTurn ? '⭐ התור שלך – לחצו לשחק' : SETUP_TEXT[m.game] && turnOf(m) === null ? `${other?.name} ${SETUP_TEXT[m.game]![1]}` : `התור של ${other?.name}`}
                 </div>
               </button>
               {invitedMe ? (
@@ -253,6 +265,9 @@ function OnlineMatch({ match, member, rules, onBack }: { match?: Match; member: 
     leave: () => { if (confirm('לוותר על המשחק? המשחק ייגמר ו' + other.name + ' ינצח/תנצח')) dispatch({ type: 'matchLeave', id: match.id, memberId: member.id }) },
     fleets: [match.fleets?.[match.players[0]] ?? null, match.fleets?.[match.players[1]] ?? null],
     sendFleet: (fleet) => dispatch({ type: 'matchSetup', id: match.id, memberId: member.id, fleet }),
+    level: match.level, seed: match.seed ?? match.id,
+    secrets: [match.secrets?.[match.players[0]] ?? null, match.secrets?.[match.players[1]] ?? null],
+    sendSecret: (secret) => dispatch({ type: 'matchSetup', id: match.id, memberId: member.id, secret }),
     extra: <Rematch match={match} member={member} players={players} />,
   }
   const p = { setup, online, onBack, onAgain: onBack }
@@ -274,6 +289,11 @@ function Game({ match, p, rules }: { match: Match; p: { setup: Setup; online: On
     case 'ttt': return <TttGame {...p} />
     case 'reversi': return <ReversiGame {...p} />
     case 'ships': return <ShipsGame {...p} />
+    case 'memory': return <MemoryGame {...p} />
+    case 'bulls': return <BullsGame {...p} />
+    case 'word': return <WordGame {...p} />
+    case 'backgammon': return <BackgammonGame {...p} />
+    case 'chess': return <ChessGame {...p} />
   }
 }
 

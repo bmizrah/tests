@@ -11,8 +11,10 @@ import {
   addMonths, allowancePaid, convertedInMonth, monthKey, depositValue, giftFor, round2, savingsInvested, unitsHeld, advanceLimit, walletBalance,
 } from '../lib/wallet'
 import { createSeed, defaultWallet } from '../seed'
-import { matchOutcome, myIndex, turnOf } from '../games/matches'
+import { GAME_IDS, TEXT_MOVES, matchOutcome, myIndex, turnOf } from '../games/matches'
 import { validFleet } from '../games/ships'
+import { validCode } from '../games/bulls'
+import { cleanWord } from '../games/word'
 import type { Activity, AppState, Match, Reminder, Completion, FamilyGoal, LedgerEntry, Reward, ShoppingItem, Task, WalletSettings } from '../types'
 import { clockNow, syncClock } from '../lib/clock'
 
@@ -92,11 +94,11 @@ export type Action =
   | { type: 'reminderCheck'; id: string; memberId: string; item: string; on: boolean }
   | { type: 'reminderDone'; id: string; memberId: string; done: boolean }
   // 📱 games between phones
-  | { type: 'matchInvite'; from: string; to: string; game: Match['game']; fromFirst: boolean; rules?: Match['rules'] }
+  | { type: 'matchInvite'; from: string; to: string; game: Match['game']; fromFirst: boolean; rules?: Match['rules']; level?: Match['level'] }
   | { type: 'matchAnswer'; id: string; memberId: string; accept: boolean }
   | { type: 'matchMove'; id: string; memberId: string; move: number | string }
   | { type: 'matchLeave'; id: string; memberId: string }
-  | { type: 'matchSetup'; id: string; memberId: string; fleet: unknown }
+  | { type: 'matchSetup'; id: string; memberId: string; fleet?: unknown; secret?: unknown }
   | { type: 'matchRematch'; id: string; memberId: string }
   // testing
   | { type: 'resetActivity' }
@@ -710,11 +712,13 @@ export function reducer(state: AppState, a: Action): AppState {
       }
     case 'matchInvite': {
       const member = (id: string) => state.members.some((m) => m.id === id)
-      if (!member(a.from) || !member(a.to) || a.from === a.to || !['checkers', 'fourRow', 'ttt', 'reversi', 'ships'].includes(a.game)) return state
+      if (!member(a.from) || !member(a.to) || a.from === a.to || !GAME_IDS.includes(a.game)) return state
       const r = a.rules
       const x: Match = {
         id: uid(), game: a.game, players: a.fromFirst ? [a.from, a.to] : [a.to, a.from], by: a.from, status: 'invited', moves: [],
         ...(a.game === 'checkers' ? { rules: { mustCapture: r?.mustCapture !== false, flyingKings: r?.flyingKings !== false, menCaptureBack: r?.menCaptureBack !== false } } : {}),
+        ...(a.game === 'memory' ? { level: a.level === 'easy' || a.level === 'hard' ? a.level : 'medium' } : {}),
+        seed: uid() + uid(),
         at: clockNow(), updatedAt: clockNow(),
       }
       return { ...state, matches: addMatch(state.matches, x) }
@@ -731,7 +735,7 @@ export function reducer(state: AppState, a: Action): AppState {
       const won = m.winner === 0 || m.winner === 1 ? m.players[m.winner] : null
       const x: Match = {
         id: uid(), game: m.game, players: [m.players[1], m.players[0]], by: a.memberId, status: 'invited', moves: [],
-        ...(m.rules ? { rules: m.rules } : {}), rematchOf: m.id,
+        ...(m.rules ? { rules: m.rules } : {}), ...(m.level ? { level: m.level } : {}), seed: uid() + uid(), rematchOf: m.id,
         tally: { wins: won ? { ...t.wins, [won]: (t.wins[won] ?? 0) + 1 } : t.wins, draws: t.draws + (won ? 0 : 1), rounds: t.rounds + 1 },
         at: clockNow(), updatedAt: clockNow(),
       }
@@ -747,9 +751,17 @@ export function reducer(state: AppState, a: Action): AppState {
       if (me < 0) return state
       let next: Match | null = null
       if (a.type === 'matchSetup') {
-        // 🚢 hide my fleet (once)
-        if (m.game !== 'ships' || m.status !== 'playing' || m.fleets?.[a.memberId] || !validFleet(a.fleet)) return state
-        next = { ...m, fleets: { ...m.fleets, [a.memberId]: a.fleet.map((s) => ({ size: s.size, r: s.r, c: s.c, dir: s.dir })) }, updatedAt: clockNow() }
+        if (m.status !== 'playing') return state
+        if (m.game === 'ships') {
+          // 🚢 hide my fleet (once)
+          if (m.fleets?.[a.memberId] || !validFleet(a.fleet)) return state
+          next = { ...m, fleets: { ...m.fleets, [a.memberId]: a.fleet.map((s) => ({ size: s.size, r: s.r, c: s.c, dir: s.dir })) }, updatedAt: clockNow() }
+        } else if (m.game === 'bulls' || m.game === 'word') {
+          // 🎯 my hidden code / 🔤 the word I wrote for the other one (once)
+          const secret = m.game === 'bulls' ? (validCode(a.secret) ? a.secret : null) : cleanWord(a.secret)
+          if (m.secrets?.[a.memberId] || !secret) return state
+          next = { ...m, secrets: { ...m.secrets, [a.memberId]: secret }, updatedAt: clockNow() }
+        } else return state
       } else if (a.type === 'matchAnswer') {
         if (m.status !== 'invited' || m.by === a.memberId) return state
         next = { ...m, status: a.accept ? 'playing' : 'declined', updatedAt: clockNow() }
@@ -759,7 +771,7 @@ export function reducer(state: AppState, a: Action): AppState {
         else return state
       } else {
         if (m.status !== 'playing' || turnOf(m) !== me) return state
-        if (m.game === 'checkers' ? typeof a.move !== 'string' || a.move.length > 200 : typeof a.move !== 'number') return state
+        if (TEXT_MOVES.includes(m.game) ? typeof a.move !== 'string' || a.move.length > 200 : typeof a.move !== 'number') return state
         const moved = { ...m, moves: [...m.moves, a.move], updatedAt: clockNow() }
         const out = matchOutcome(moved)
         if (!out) return state // not a legal move
