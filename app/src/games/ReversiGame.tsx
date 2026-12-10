@@ -105,7 +105,7 @@ export function ReversiGame({ setup, onBack, onAgain, online }: { setup: Setup; 
           ))}
         </div>
       </div>
-      {res && <ResultCard {...res} onAgain={online ? undefined : onAgain} onBack={onBack} />}
+      {res && <ResultCard {...res} onAgain={online ? undefined : onAgain} onBack={onBack} extra={online?.extra} />}
     </GameFrame>
   )
 }

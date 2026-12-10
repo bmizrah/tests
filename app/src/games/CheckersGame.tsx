@@ -234,7 +234,7 @@ export function CheckersGame({ setup, rules: localRules, onBack, onAgain, online
           {rules.mustCapture ? 'חובת אכילה' : 'אכילה לא חובה'} · {rules.flyingKings ? 'מלך עף' : 'מלך צעד אחד'} · {rules.menCaptureBack ? 'המשך אכילה אחורה' : 'אכילה רק קדימה'}
         </div>
       </div>
-      {res && <ResultCard {...res} onAgain={online ? undefined : onAgain} onBack={onBack} />}
+      {res && <ResultCard {...res} onAgain={online ? undefined : onAgain} onBack={onBack} extra={online?.extra} />}
     </GameFrame>
   )
 }

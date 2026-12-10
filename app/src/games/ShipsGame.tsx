@@ -229,7 +229,7 @@ export function ShipsGame({ setup, onBack, onAgain, online }: { setup: Setup; on
           </div>
         </div>
       </div>
-      {res && <ResultCard {...res} onAgain={online ? undefined : onAgain} onBack={onBack} />}
+      {res && <ResultCard {...res} onAgain={online ? undefined : onAgain} onBack={onBack} extra={online?.extra} />}
     </GameFrame>
   )
 }

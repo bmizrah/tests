@@ -101,7 +101,7 @@ export function TttGame({ setup, onBack, onAgain, online }: { setup: Setup; onBa
           )}
         </div>
       </div>
-      {res && <ResultCard {...res} onAgain={online ? undefined : onAgain} onBack={onBack} />}
+      {res && <ResultCard {...res} onAgain={online ? undefined : onAgain} onBack={onBack} extra={online?.extra} />}
     </GameFrame>
   )
 }

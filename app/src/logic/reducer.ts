@@ -97,6 +97,7 @@ export type Action =
   | { type: 'matchMove'; id: string; memberId: string; move: number | string }
   | { type: 'matchLeave'; id: string; memberId: string }
   | { type: 'matchSetup'; id: string; memberId: string; fleet: unknown }
+  | { type: 'matchRematch'; id: string; memberId: string }
   // testing
   | { type: 'resetActivity' }
   | { type: 'timeTravel'; days: number }
@@ -118,7 +119,7 @@ export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
   'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra', 'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver', 'announce', 'removeAnnouncement', 'announceSeen', 'sendKudos', 'kudosSeen', 'setProfile', 'setMember', 'saveDate', 'removeDate', 'goalReached',
   'saveReminder', 'removeReminder', 'reminderCheck', 'reminderDone',
-  'matchInvite', 'matchAnswer', 'matchMove', 'matchLeave', 'matchSetup',
+  'matchInvite', 'matchAnswer', 'matchMove', 'matchLeave', 'matchSetup', 'matchRematch',
   'resetActivity', 'timeTravel',
 ])
 
@@ -191,6 +192,13 @@ function walletWithDefaults(w: WalletSettings | undefined): WalletSettings {
   const { annualRate: _r, doubleAtEnd: _d, ...rest } = w as WalletSettings & { annualRate?: number; doubleAtEnd?: boolean }
   void _r; void _d
   return { ...rest, giftCap: rest.giftCap ?? d.giftCap }
+}
+
+/** Add a game, keeping what's still going and finished games for 3 days. */
+function addMatch(all: Match[] | undefined, x: Match): Match[] {
+  const keep = (all ?? []).filter((m) => m.status === 'playing' ? m.updatedAt > clockNow() - 30 * 864e5
+    : m.status === 'invited' ? m.at > clockNow() - 2 * 864e5 : m.updatedAt > clockNow() - 3 * 864e5)
+  return [...keep, x].slice(-40)
 }
 
 export function reducer(state: AppState, a: Action): AppState {
@@ -709,10 +717,25 @@ export function reducer(state: AppState, a: Action): AppState {
         ...(a.game === 'checkers' ? { rules: { mustCapture: r?.mustCapture !== false, flyingKings: r?.flyingKings !== false, menCaptureBack: r?.menCaptureBack !== false } } : {}),
         at: clockNow(), updatedAt: clockNow(),
       }
-      // Keep what's still going, and finished games for 3 days.
-      const keep = (state.matches ?? []).filter((m) => m.status === 'playing' ? m.updatedAt > clockNow() - 30 * 864e5
-        : m.status === 'invited' ? m.at > clockNow() - 2 * 864e5 : m.updatedAt > clockNow() - 3 * 864e5)
-      return { ...state, matches: [...keep, x].slice(-40) }
+      return { ...state, matches: addMatch(state.matches, x) }
+    }
+    case 'matchRematch': {
+      // 🔁 play again: invite the other player to the next round (they open this time) – or accept their invitation
+      const m = (state.matches ?? []).find((x) => x.id === a.id)
+      if (!m || m.status !== 'over' || myIndex(m, a.memberId) < 0) return state
+      const next = (state.matches ?? []).filter((x) => x.rematchOf === m.id && x.status !== 'declined' && x.status !== 'cancelled')
+      const theirs = next.find((x) => x.status === 'invited' && x.by !== a.memberId)
+      if (theirs) return { ...state, matches: state.matches!.map((x) => (x.id === theirs.id ? { ...x, status: 'playing' as const, updatedAt: clockNow() } : x)) }
+      if (next.length) return state
+      const t = m.tally ?? { wins: {}, draws: 0, rounds: 0 }
+      const won = m.winner === 0 || m.winner === 1 ? m.players[m.winner] : null
+      const x: Match = {
+        id: uid(), game: m.game, players: [m.players[1], m.players[0]], by: a.memberId, status: 'invited', moves: [],
+        ...(m.rules ? { rules: m.rules } : {}), rematchOf: m.id,
+        tally: { wins: won ? { ...t.wins, [won]: (t.wins[won] ?? 0) + 1 } : t.wins, draws: t.draws + (won ? 0 : 1), rounds: t.rounds + 1 },
+        at: clockNow(), updatedAt: clockNow(),
+      }
+      return { ...state, matches: addMatch(state.matches, x) }
     }
     case 'matchAnswer':
     case 'matchMove':

@@ -30,6 +30,8 @@ export interface Online {
   /** 🚢 both fleets in player order (null = not placed yet), and hiding mine */
   fleets?: [Ship[] | null, Ship[] | null]
   sendFleet?: (fleet: Ship[]) => void
+  /** 🔁 shown on the result card: the score so far and "play again" */
+  extra?: ReactNode
 }
 
 export const computer = (level: Level): Player => ({ name: 'המחשב', emoji: '🤖', ai: level })
@@ -201,7 +203,7 @@ export function PlayersBar({ players, turn, tokens, thinking, over, me }: { play
 }
 
 /** Win / lose / draw card over the board. */
-export function ResultCard({ text, sub, emoji, celebrate, onAgain, onBack }: { text: string; sub?: string; emoji: string; celebrate?: boolean; onAgain?: () => void; onBack: () => void }) {
+export function ResultCard({ text, sub, emoji, celebrate, onAgain, onBack, extra }: { text: string; sub?: string; emoji: string; celebrate?: boolean; onAgain?: () => void; onBack: () => void; extra?: ReactNode }) {
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-6 animate-[fadein_.3s_ease-out]">
       {celebrate && <Sparkles />}
@@ -209,6 +211,7 @@ export function ResultCard({ text, sub, emoji, celebrate, onAgain, onBack }: { t
         <div className="text-6xl mb-2">{emoji}</div>
         <div className="text-2xl font-extrabold mb-1">{text}</div>
         {sub && <div className="text-sm text-slate-500 mb-4">{sub}</div>}
+        {extra}
         <div className="grid gap-2 mt-4">
           {onAgain && <button onClick={onAgain} className="rounded-2xl bg-gradient-to-l from-indigo-600 to-violet-600 text-white font-bold py-3 active:scale-[.98]">🔁 עוד משחק</button>}
           <button onClick={onBack} className="rounded-2xl bg-slate-100 font-semibold py-2.5 active:scale-[.98]">למשחקים</button>

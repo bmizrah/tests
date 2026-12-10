@@ -61,6 +61,9 @@ export interface Match {
   winner?: 0 | 1 | null
   /** Who gave up (memberId), if someone did. */
   resigned?: string
+  /** 🔁 "Play again": the game this one follows, and the score of the earlier rounds (wins by memberId, draws). */
+  rematchOf?: string
+  tally?: { wins: Record<string, number>; draws: number; rounds: number }
   at: number
   updatedAt: number
 }

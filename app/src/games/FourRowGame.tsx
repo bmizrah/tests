@@ -118,7 +118,7 @@ export function FourRowGame({ setup, onBack, onAgain, online }: { setup: Setup; 
         <div className="mx-auto w-[92%] h-3 rounded-b-2xl bg-blue-950/80" />
       </div>
 
-      {res && <ResultCard {...res} onAgain={online ? undefined : onAgain} onBack={onBack} />}
+      {res && <ResultCard {...res} onAgain={online ? undefined : onAgain} onBack={onBack} extra={online?.extra} />}
     </GameFrame>
   )
 }

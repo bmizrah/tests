@@ -168,7 +168,10 @@ export function afterAction(prev: AppState, next: AppState) {
   // 📱 games between phones
   for (const m of newOnes(prev.matches, next.matches)) {
     const to = m.players.find((id) => id !== m.by)!
-    out.push([[to], 'mine', { title: `🎮 ${name(m.by)} מזמין/ה אותך ל${GAME_TITLE[m.game]}`, body: 'נכנסים למשפחה ← 🎮 משחקים כדי לשחק', tag: `match-${m.id}` }])
+    if (m.rematchOf && m.tally) {
+      const w = (id: string) => m.tally!.wins[id] ?? 0
+      out.push([[to], 'mine', { title: `🔁 ${name(m.by)} רוצה עוד סיבוב ב${GAME_TITLE[m.game]}!`, body: `בינתיים: ${name(to)} ${w(to)} – ${w(m.by)} ${name(m.by)}`, tag: `match-${m.rematchOf}` }])
+    } else out.push([[to], 'mine', { title: `🎮 ${name(m.by)} מזמין/ה אותך ל${GAME_TITLE[m.game]}`, body: 'נכנסים למשפחה ← 🎮 משחקים כדי לשחק', tag: `match-${m.id}` }])
   }
   for (const m of next.matches ?? []) {
     const was = prev.matches?.find((x) => x.id === m.id)

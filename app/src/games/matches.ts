@@ -82,3 +82,13 @@ export function turnOf(m: Match): 0 | 1 | null {
   return (m.moves.length % 2) as 0 | 1
 }
 export const myIndex = (m: Match, memberId: string): 0 | 1 | -1 => (m.players[0] === memberId ? 0 : m.players[1] === memberId ? 1 : -1)
+
+/** 🔁 The score of the whole series, including this game once it's over (wins by memberId). */
+export function seriesScore(m: Match) {
+  const t = m.tally ?? { wins: {}, draws: 0, rounds: 0 }
+  if (m.status !== 'over') return { ...t, round: t.rounds + 1 }
+  const won = m.winner === 0 || m.winner === 1 ? m.players[m.winner] : null
+  return { wins: won ? { ...t.wins, [won]: (t.wins[won] ?? 0) + 1 } : t.wins, draws: t.draws + (won ? 0 : 1), rounds: t.rounds + 1, round: t.rounds + 1 }
+}
+/** The newest "play again" after this game, if anyone asked. */
+export const rematchAfter = (all: Match[] | undefined, id: string) => [...(all ?? [])].reverse().find((x) => x.rematchOf === id)

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useStore } from '../store'
 import { clockNow } from '../lib/clock'
 import type { Match, Member } from '../types'
-import { GAME_TITLE, myIndex, turnOf } from './matches'
+import { GAME_TITLE, myIndex, rematchAfter, seriesScore, turnOf } from './matches'
 import { DEFAULT_RULES, type Rules } from './checkers'
 import { CheckersGame } from './CheckersGame'
 import { CheckersArt, FourRowArt, MemoryArt, ReversiArt, ShipsArt, TttArt } from './art'
@@ -66,9 +66,11 @@ export function GamesHub({ member, onClose }: { member: Member; onClose: () => v
 
   if (onlineOpen) {
     const all = state.matches ?? []
-    const m = onlineOpen.id ? all.find((x) => x.id === onlineOpen.id)
+    let m = onlineOpen.id ? all.find((x) => x.id === onlineOpen.id)
       : all.filter((x) => x.by === member.id && x.game === onlineOpen.game && x.players.includes(onlineOpen.rival!) && x.at >= onlineOpen.after!).sort((a, b) => b.at - a.at)[0]
-    return <OnlineMatch match={m} member={member} rules={rules} onBack={() => setOnlineOpen(null)} />
+    // 🔁 once the next round has started, both phones move on to it
+    for (let next = m && rematchAfter(all, m.id); next && (next.status === 'playing' || next.status === 'over'); next = rematchAfter(all, next.id)) m = next
+    return <OnlineMatch key={m?.id ?? 'new'} match={m} member={member} rules={rules} onBack={() => setOnlineOpen(null)} />
   }
 
   if (playing) {
@@ -186,7 +188,7 @@ function OnlineLobby({ member, onOpen }: { member: Member; onOpen: (id: string) 
             <div key={m.id} className={`rounded-2xl p-3 flex items-center gap-3 border ${invitedMe || myTurn ? 'bg-amber-400/15 border-amber-300/50' : 'bg-white/5 border-white/10'}`}>
               <span className="text-3xl">{other?.emoji}</span>
               <button className="flex-1 min-w-0 text-right" onClick={() => m.status === 'playing' && onOpen(m.id)} disabled={m.status !== 'playing'}>
-                <div className="font-bold">{GAME_TITLE[m.game]} {invitedMe ? `– ${other?.name} מזמין/ה אותך!` : `נגד ${other?.name}`}</div>
+                <div className="font-bold">{GAME_TITLE[m.game]} {invitedMe ? `– ${other?.name} ${m.rematchOf ? 'רוצה עוד סיבוב!' : 'מזמין/ה אותך!'}` : `נגד ${other?.name}`}</div>
                 <div className={`text-xs ${myTurn ? 'text-amber-300 font-bold' : 'text-white/60'}`}>
                   {invitedMe ? 'רוצה לשחק?' : m.status === 'invited' ? 'מחכים שיאשר/תאשר…' : placing ? '🚢 סדר/י את הצי שלך' : myTurn ? '⭐ התור שלך – לחצו לשחק' : m.game === 'ships' && turnOf(m) === null ? `${other?.name} מסדר/ת את הצי` : `התור של ${other?.name}`}
                 </div>
@@ -251,8 +253,21 @@ function OnlineMatch({ match, member, rules, onBack }: { match?: Match; member: 
     leave: () => { if (confirm('לוותר על המשחק? המשחק ייגמר ו' + other.name + ' ינצח/תנצח')) dispatch({ type: 'matchLeave', id: match.id, memberId: member.id }) },
     fleets: [match.fleets?.[match.players[0]] ?? null, match.fleets?.[match.players[1]] ?? null],
     sendFleet: (fleet) => dispatch({ type: 'matchSetup', id: match.id, memberId: member.id, fleet }),
+    extra: <Rematch match={match} member={member} players={players} />,
   }
   const p = { setup, online, onBack, onAgain: onBack }
+  const s = seriesScore(match)
+  const pill = s.rounds > 0 && match.status === 'playing' && (
+    <div className="fixed bottom-2 inset-x-0 z-50 flex justify-center pointer-events-none">
+      <div className="rounded-full bg-black/60 backdrop-blur px-3 py-1 text-xs font-bold text-white shadow-lg">
+        סיבוב {s.round} · {member.emoji} {s.wins[member.id] ?? 0} – {s.wins[match.players[me === 0 ? 1 : 0]] ?? 0} {other.emoji}
+      </div>
+    </div>
+  )
+  return <>{pill}<Game match={match} p={p} rules={rules} /></>
+}
+
+function Game({ match, p, rules }: { match: Match; p: { setup: Setup; online: Online; onBack: () => void; onAgain: () => void }; rules: Rules }) {
   switch (match.game) {
     case 'checkers': return <CheckersGame {...p} rules={(match.rules as Rules | undefined) ?? rules} />
     case 'fourRow': return <FourRowGame {...p} />
@@ -260,4 +275,48 @@ function OnlineMatch({ match, member, rules, onBack }: { match?: Match; member: 
     case 'reversi': return <ReversiGame {...p} />
     case 'ships': return <ShipsGame {...p} />
   }
+}
+
+/** 🔁 On the result card of a phone-to-phone game: the score of this series, and "play again". */
+function Rematch({ match, member, players }: { match: Match; member: Member; players: [Player, Player] }) {
+  const { state, dispatch } = useStore()
+  const me = myIndex(match, member.id) as 0 | 1
+  const meP = players[me], otherP = players[me === 0 ? 1 : 0]
+  const otherId = match.players[me === 0 ? 1 : 0]
+  const s = seriesScore(match)
+  const next = rematchAfter(state.matches, match.id)
+  const again = () => dispatch({ type: 'matchRematch', id: match.id, memberId: member.id })
+  const mine = s.wins[member.id] ?? 0, theirs = s.wins[otherId] ?? 0
+  return (
+    <div className="mt-3">
+      <div className="rounded-2xl bg-slate-900 text-white px-3 py-2.5">
+        <div className="text-[11px] text-white/60 mb-1">{s.rounds === 1 ? 'תוצאה' : `תוצאה אחרי ${s.rounds} סיבובים`}</div>
+        <div className="flex items-center justify-center gap-3 font-extrabold">
+          <span className="flex-1 truncate text-left text-sm">{meP.emoji} {meP.name}</span>
+          <span className="text-3xl tabular-nums" dir="ltr">{theirs} : {mine}</span>
+          <span className="flex-1 truncate text-right text-sm">{otherP.name} {otherP.emoji}</span>
+        </div>
+        {s.draws > 0 && <div className="text-[11px] text-white/60 mt-0.5">🤝 תיקו: {s.draws}</div>}
+      </div>
+      <div className="mt-3">
+        {!next || next.status === 'declined' || next.status === 'cancelled' ? (
+          <>
+            {next?.status === 'declined' && <div className="text-xs text-slate-500 mb-1.5">{next.by === member.id ? `${otherP.name} לא יכול/ה עכשיו` : 'אמרת לא הפעם'}</div>}
+            <button onClick={again} className="w-full rounded-2xl bg-gradient-to-l from-indigo-600 to-violet-600 text-white font-bold py-3 active:scale-[.98]">🔁 עוד סיבוב!</button>
+          </>
+        ) : next.status === 'invited' && next.by === member.id ? (
+          <div className="rounded-2xl bg-indigo-50 text-indigo-900 py-3 text-sm font-bold">
+            <span className="thinking">⏳ מחכים ש{otherP.name} י/תסכים</span>
+            <button onClick={() => dispatch({ type: 'matchLeave', id: next.id, memberId: member.id })} className="block mx-auto mt-1 text-xs font-normal text-rose-500">ביטול</button>
+          </div>
+        ) : next.status === 'invited' ? (
+          <div className="grid gap-1.5">
+            <div className="text-sm font-bold text-indigo-700 animate-pulse">{otherP.emoji} {otherP.name} רוצה עוד סיבוב!</div>
+            <button onClick={again} className="w-full rounded-2xl bg-gradient-to-l from-amber-400 to-orange-500 text-slate-900 font-extrabold py-3 active:scale-[.98]">▶ כן, עוד סיבוב!</button>
+            <button onClick={() => dispatch({ type: 'matchAnswer', id: next.id, memberId: member.id, accept: false })} className="text-xs text-slate-500">לא עכשיו</button>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  )
 }
