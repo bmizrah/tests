@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FLEET, N, SHIP_NAMES, bestShot, cellsOf, randomFleet, replay, rotate, shotsAt, waterAround, type Ship } from './ships'
 import { GameFrame, IconBtn, ResultCard, levelLabel, recordResult, resultText, type Online, type Player, type Setup } from './shell'
-import { boom, buzz, setSoundOn, soundOn, splash, unlock, whistle } from './sfx'
+import { boom, buzz, nope, setSoundOn, soundOn, splash, unlock, whistle } from './sfx'
 
 /**
  * 🚢 Submarines – hide your fleet, then take turns firing at the other's sea.
@@ -296,6 +296,10 @@ export function ShipsGame({ setup, onBack, onAgain, online }: { setup: Setup; on
       if (two) setTimeout(() => setCurtain(`turn`), 2300)
     }
   }
+  // Tapping the enemy sea while it's the other player's turn: a soft "wait" sound + a note.
+  const [waitNote, setWaitNote] = useState<{ n: number; who: string } | null>(null)
+  const waitTap = () => { nope(); buzz(40); setWaitNote((w) => ({ n: (w?.n ?? 0) + 1, who: current.ai ? "המחשב" : current.name })) }
+  useEffect(() => { if (!waitNote) return; const t = setTimeout(() => setWaitNote(null), 1600); return () => clearTimeout(t) }, [waitNote])
   const ready = () => {
     unlock()
     if (online) { online.sendFleet?.(draft); return }
@@ -397,6 +401,8 @@ export function ShipsGame({ setup, onBack, onAgain, online }: { setup: Setup; on
             <div className="relative">
               <Sea fleet={both![enemy]} enemy over={over} shots={shots[viewer]} onTap={myTurn ? fire : undefined} fx={myShot ? fx : null} labels />
               {myShot && fx?.phase === 'hit' && lastResult && <div key={fx.n} className={`sea-toast sea-toast-${lastResult.kind}`}>{lastResult.big}</div>}
+              {!myTurn && !over && !aiming && !curtain && <button aria-label="עוד לא התור שלך" onClick={waitTap} className="absolute inset-0 z-30 cursor-not-allowed" />}
+              {waitNote && <div key={waitNote.n} className="wait-note">⏳ רגע… עכשיו התור של {waitNote.who}</div>}
             </div>
           </div>
           <div className="text-center text-sm h-5 text-white/80">{status}</div>

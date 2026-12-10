@@ -103,6 +103,14 @@ export function ping() {
   tone(a, t + 0.45, { dur: 0.7, from: 1180, to: 1150, vol: 0.02 })
 }
 
+/** ⏳ Not your turn yet – a soft "uh-uh", two low notes going down. */
+export function nope() {
+  const a = audio(); if (!a) return
+  const t = a.currentTime
+  tone(a, t, { dur: 0.16, from: 392, to: 380, vol: 0.09, type: 'triangle' })
+  tone(a, t + 0.19, { dur: 0.26, from: 311, to: 290, vol: 0.09, type: 'triangle' })
+}
+
 export const buzz = (pattern: number | number[]) => { try { if (soundOn()) navigator.vibrate?.(pattern) } catch { /* ignore */ } }
 
 /** 🎲 Dice thrown on a wooden board: a few rattles, bounces that get quicker, then they settle. */

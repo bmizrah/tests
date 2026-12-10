@@ -199,6 +199,10 @@ body { background: #f8fafc; color: #0f172a; -webkit-tap-highlight-color: transpa
   color: #fff; -webkit-text-stroke: 1.5px rgba(15,23,42,.6); text-shadow: 0 4px 0 rgba(15,23,42,.35), 0 0 24px rgba(0,0,0,.4); animation: sea-toast 1.3s ease-out both; }
 .sea-toast-hit { color: #fde047; }
 .sea-toast-sunk { color: #fb7185; font-size: 2.8rem; animation-duration: 1.8s; }
+.wait-note { position: absolute; left: 50%; top: 50%; z-index: 31; pointer-events: none; white-space: nowrap; transform: translate(-50%, -50%);
+  background: rgba(15,23,42,.88); color: #fde68a; font-weight: 800; font-size: .95rem; padding: .55rem 1rem; border-radius: 9999px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.45); animation: wait-in 1.6s ease-out both; }
+@keyframes wait-in { 0% { opacity: 0; transform: translate(-50%, -40%) scale(.9); } 12%, 75% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%); } }
 .sea-toast-miss { color: #e0f2fe; font-size: 1.6rem; }
 @keyframes sea-toast { 0% { transform: translate(-50%,-50%) scale(.3); opacity: 0 } 18% { transform: translate(-50%,-50%) scale(1.15); opacity: 1 } 30% { transform: translate(-50%,-50%) scale(1) } 75% { opacity: 1 } 100% { transform: translate(-50%,-80%) scale(1); opacity: 0 } }
 .hit-flash { animation: hit-flash .8s ease-out both; box-shadow: inset 0 0 0 3px #f43f5e, inset 0 0 30px rgba(244,63,94,.7); }
