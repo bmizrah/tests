@@ -184,15 +184,23 @@ function Sea({ fleet, shots, enemy, over, onTap, fx, small, selectable, onShip, 
   )
 }
 
-/** The enemy fleet (or mine) as little submarines – the sunk ones dark. */
-function FleetStatus({ fleet, shots }: { fleet: Ship[] | null; shots: number[] }) {
+/**
+ * The enemy fleet (or mine): each submarine drawn over its squares, with the number of squares beside it,
+ * so it's clear how long a submarine is – sunk ones dark and crossed out. Biggest first.
+ */
+function FleetStatus({ fleet, shots, cell = 11 }: { fleet: Ship[] | null; shots: number[]; cell?: number }) {
   const sunk = fleet ? shotsAt(fleet, shots).sunk : FLEET.map(() => false)
+  const ships = (fleet ?? FLEET.map((size) => ({ size, r: 0, c: 0, dir: 'h' }) as Ship)).map((s, i) => ({ s, i })).sort((a, b) => b.s.size - a.s.size)
   return (
-    <div dir="ltr" className="flex items-center gap-1 flex-wrap">
-      {(fleet ?? FLEET.map((size) => ({ size, r: 0, c: 0, dir: 'h' }) as Ship)).map((s, i) => (
-        <span key={i} title={SHIP_NAMES[s.size]} className="relative inline-block" style={{ width: s.size * 9, height: 9 }}>
-          <Sub ship={{ ...s, r: 0, c: 0, dir: 'h' }} cls={sunk[i] ? 'sub-sunk' : ''} />
-          {sunk[i] && <span className="absolute inset-x-0 top-1/2 h-[1.5px] bg-rose-400 -rotate-6" />}
+    <div className="flex items-center gap-x-2.5 gap-y-1.5 flex-wrap">
+      {ships.map(({ s, i }) => (
+        <span key={i} title={`${SHIP_NAMES[s.size]} – ${s.size} משבצות`} className={`inline-flex items-center gap-1 ${sunk[i] ? 'opacity-45' : ''}`}>
+          <span dir="ltr" className="relative inline-flex rounded-[3px] overflow-hidden ring-1 ring-cyan-200/25" style={{ height: cell }}>
+            {Array.from({ length: s.size }, (_, k) => <span key={k} className="fleet-cell" style={{ width: cell, height: cell }} />)}
+            <span className="absolute inset-0 px-[1px]"><Sub ship={{ ...s, r: 0, c: 0, dir: 'h' }} cls={sunk[i] ? 'sub-sunk' : ''} /></span>
+            {sunk[i] && <span className="absolute inset-x-0 top-1/2 h-[1.5px] bg-rose-400 -rotate-6" />}
+          </span>
+          <b className={`text-[11px] leading-none tabular-nums ${sunk[i] ? 'line-through text-rose-300' : 'text-cyan-100'}`}>{s.size}</b>
         </span>
       ))}
     </div>
@@ -394,9 +402,12 @@ export function ShipsGame({ setup, onBack, onAgain, online }: { setup: Setup; on
             {showLast ? lastResult.text : aiming ? '🎯 …' : 'מי יטביע ראשון? 🚢'}
           </div>
           <div>
-            <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
+            <div className="mb-1.5 px-1">
               <div className="font-bold truncate">{setup.players[enemy].emoji} הים של {setup.players[enemy].name}{setup.players[enemy].ai ? ` (${levelLabel(setup.players[enemy].ai!)})` : ''}</div>
-              <FleetStatus fleet={both![enemy]} shots={shots[viewer]} />
+              <div className="flex items-center gap-2 mt-1">
+                <span className="text-[11px] text-white/55 shrink-0">מחפשים (משבצות):</span>
+                <FleetStatus fleet={both![enemy]} shots={shots[viewer]} />
+              </div>
             </div>
             <div className="relative">
               <Sea fleet={both![enemy]} enemy over={over} shots={shots[viewer]} onTap={myTurn ? fire : undefined} fx={myShot ? fx : null} labels />
@@ -413,7 +424,7 @@ export function ShipsGame({ setup, onBack, onAgain, online }: { setup: Setup; on
             </div>
             <div>
               <div className="font-bold text-sm mb-1.5">🛟 הצי שלי</div>
-              <FleetStatus fleet={both![viewer]} shots={shots[enemy]} />
+              <FleetStatus fleet={both![viewer]} shots={shots[enemy]} cell={9} />
               <div className="text-[11px] text-white/55 mt-2">יריות: {shots[viewer].length} · פגיעות: {myHits}{shots[viewer].length ? ` · דיוק ${Math.round((myHits / shots[viewer].length) * 100)}%` : ''}</div>
             </div>
           </div>
