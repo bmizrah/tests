@@ -123,14 +123,14 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
             <ParentNotes member={member} currency={cur} />
             {teen && <WeekBanner member={member} />}
             <Section title="השגרה שלי" aside={`${lists.routine.filter((i) => i.done).length}/${lists.routine.length}`}>
-              <div className="grid gap-2">{lists.routine.length ? lists.routine.map(card) : <Empty>אין משימות שגרה</Empty>}</div>
+              <div className="grid grid-cols-1 gap-2">{lists.routine.length ? lists.routine.map(card) : <Empty>אין משימות שגרה</Empty>}</div>
             </Section>
             <Section title="התורנויות שלי">
-              <div className="grid gap-2">{lists.chores.length ? lists.chores.map(card) : <Empty>אין תורנויות כרגע 🎉</Empty>}</div>
+              <div className="grid grid-cols-1 gap-2">{lists.chores.length ? lists.chores.map(card) : <Empty>אין תורנויות כרגע 🎉</Empty>}</div>
             </Section>
             {lists.bounties.length > 0 && (
               <Section title="🎯 משימות פתוחות" aside="הראשון שלוקח – זוכה">
-                <div className="grid gap-2">{lists.bounties.map(card)}</div>
+                <div className="grid grid-cols-1 gap-2">{lists.bounties.map(card)}</div>
               </Section>
             )}
             {teen && <MentorBox member={member} onSent={() => flash('נשלח לאישור ⏳')} />}
@@ -240,7 +240,7 @@ function Study({ member, skin, card }: { member: Member; skin: Skin; card: (i: T
         <button onClick={() => setMode('test')} className="rounded-2xl bg-white border border-slate-200 p-3 font-semibold">🧪 מבחן קרוב</button>
       </div>
       <Section title="מה מחכה לי" aside="מקבלים נקודות על התמדה, לא על ציונים">
-        <div className="grid gap-2">{items.length ? items.map(card) : <Empty>אין כרגע. מה יש לך השבוע? {skin === 'kid' ? '✏️' : ''}</Empty>}</div>
+        <div className="grid grid-cols-1 gap-2">{items.length ? items.map(card) : <Empty>אין כרגע. מה יש לך השבוע? {skin === 'kid' ? '✏️' : ''}</Empty>}</div>
       </Section>
       <p className="text-xs text-slate-400 px-1">✅ מה שמוסיפים כאן בעצמך – המטבעות נכנסים אחרי שאבא או אמא מאשרים. 💡 מבחן נחלק אוטומטית לעד 3 מפגשי הכנה בימים שלפניו. שיעורי בית שהוגשו בזמן שווים את מלוא הנקודות.</p>
 
@@ -303,7 +303,7 @@ function Shop({ member, coins, onBuy }: { member: Member; coins: number; onBuy: 
       </Section>
       {mine.length > 0 && (
         <Section title="הפרסים שלי">
-          <div className="grid gap-2">
+          <div className="grid grid-cols-1 gap-2">
             {mine.map((p) => (
               <div key={p.id} className="bg-white rounded-2xl border border-slate-200 p-3 flex justify-between text-sm">
                 <span>{p.title}</span>

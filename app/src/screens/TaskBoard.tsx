@@ -225,10 +225,10 @@ export function KidBoard({ member, onEdit, onNew, onSwap }: { member: Member; on
     const pts = t.kind === 'homework' ? t.points : taskPoints(t, kid.id)
     return (
       <button key={t.id} onClick={() => setActing(t)}
-        className={`w-full bg-white rounded-2xl border border-slate-200 border-r-4 ${KIND_META[t.kind].tone} p-3 flex items-center gap-3 text-right active:scale-[.99] ${opts.faded ? 'opacity-60' : ''}`}>
+        className={`w-full min-w-0 bg-white rounded-2xl border border-slate-200 border-r-4 ${KIND_META[t.kind].tone} p-3 flex items-center gap-3 text-right active:scale-[.99] ${opts.faded ? 'opacity-60' : ''}`}>
         <span className="text-2xl">{t.icon}</span>
         <span className="flex-1 min-w-0">
-          <span className="block font-semibold truncate">{t.title}</span>
+          <span className="block font-semibold leading-snug break-words line-clamp-2">{t.title}</span>
           <span className="block text-xs text-slate-500 truncate">{opts.note ?? freqLabel(t)}{t.needsApproval ? ' · באישור' : ''}{t.needsPhoto ? ' 📸' : ''}</span>
         </span>
         {st && <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${st.cls}`}>{st.text}</span>}
@@ -242,7 +242,7 @@ export function KidBoard({ member, onEdit, onNew, onSwap }: { member: Member; on
         <h3 className="font-bold text-slate-800">{KIND_META[kind].icon} {title ?? KIND_META[kind].label} <span className="text-sm font-normal text-slate-400">({list.length})</span></h3>
         <span className="text-xs text-slate-400">{KIND_META[kind].hint}</span>
       </div>
-      <div className="grid gap-2">
+      <div className="grid grid-cols-1 gap-2">
         {list.map((t) => row(t))}
         {extra}
         {!list.length && !extra && <div className="text-sm text-slate-400 text-center py-3 rounded-2xl border border-dashed border-slate-200">אין</div>}
@@ -304,7 +304,7 @@ export function KidBoard({ member, onEdit, onNew, onSwap }: { member: Member; on
       {hidden.length > 0 && (
         <section className="mb-5">
           <button onClick={() => setShowHidden(!showHidden)} className="text-sm text-slate-500 px-1 mb-2">🙈 מוסתרות מ{kid.name} ({hidden.length}) {showHidden ? '▲' : '▼'}</button>
-          {showHidden && <div className="grid gap-2">{hidden.map((t) => row(t, { faded: true }))}</div>}
+          {showHidden && <div className="grid grid-cols-1 gap-2">{hidden.map((t) => row(t, { faded: true }))}</div>}
         </section>
       )}
       <p className="text-xs text-slate-400 px-1 mb-4">לחיצה על משימה: להעביר לילד אחר, לשנות סוג, להחליף תורנות, להסתיר או לערוך.</p>
