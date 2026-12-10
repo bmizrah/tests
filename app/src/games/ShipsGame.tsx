@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { FLEET, N, SHIP_NAMES, bestShot, cellsOf, randomFleet, replay, rotate, shotsAt, type Ship } from './ships'
+import { FLEET, N, SHIP_NAMES, bestShot, cellsOf, randomFleet, replay, rotate, shotsAt, waterAround, type Ship } from './ships'
 import { GameFrame, IconBtn, ResultCard, levelLabel, recordResult, resultText, type Online, type Player, type Setup } from './shell'
 import { boom, buzz, setSoundOn, soundOn, splash, unlock, whistle } from './sfx'
 
@@ -118,7 +118,9 @@ function Sea({ fleet, shots, enemy, over, onTap, fx, small, selectable, onShip, 
   const pending = fx?.phase === 'aim' ? fx.cell : -1
   const shown = pending >= 0 ? shots.filter((c) => c !== pending) : shots
   const res = fleet ? shotsAt(fleet, shown) : null
-  const shotSet = new Set(shots)
+  // the water around sunk submarines is known (they never touch) – no need to fire there
+  const clear = fleet ? waterAround(fleet, shown) : new Set<number>()
+  const shotSet = new Set([...shots, ...clear])
   const impact = fx?.phase === 'hit' ? fx.cell : -1
   const freshHit = impact >= 0 && !!res?.hits.has(impact)
   const sinking = freshHit && fleet ? fleet.findIndex((s, i) => res!.sunk[i] && cellsOf(s).includes(impact)) : -1
@@ -153,6 +155,11 @@ function Sea({ fleet, shots, enemy, over, onTap, fx, small, selectable, onShip, 
       {shown.map((c) => (
         <span key={c} className="absolute pointer-events-none flex items-center justify-center z-10" style={box(c)}>
           {res?.hits.has(c) ? <>{enemy && !over && !sunkCells.has(c) && <span className="wreck" />}<Fire smolder={sunkCells.has(c)} /></> : <span className={`miss ${c === impact ? 'miss-new' : ''}`} />}
+        </span>
+      ))}
+      {[...clear].map((c) => (
+        <span key={'w' + c} className="absolute pointer-events-none flex items-center justify-center" style={box(c)}>
+          <span className={`clear-dot ${sinking >= 0 ? 'clear-new' : ''}`} style={sinking >= 0 ? { animationDelay: `${700 + ((c * 7) % 11) * 45}ms` } : undefined} />
         </span>
       ))}
       {impact >= 0 && (
@@ -280,7 +287,7 @@ export function ShipsGame({ setup, onBack, onAgain, online }: { setup: Setup; on
   }, [moves.length, !!both])
 
   const fire = (i: number) => {
-    if (!myTurn || shots[turn].includes(i)) return
+    if (!myTurn || shots[turn].includes(i) || (both && waterAround(both[turn === 0 ? 1 : 0], shots[turn]).has(i))) return
     unlock()
     if (online) online.send(i)
     else {

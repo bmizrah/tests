@@ -53,11 +53,34 @@ export function randomFleet(): Ship[] {
   }
 }
 
-/** Turn a ship around its first square, if it fits and doesn't overlap the others. */
+/** The squares touching a ship (also diagonally), inside the sea, not counting the ship itself. */
+export function around(s: Ship): number[] {
+  const own = new Set(cellsOf(s)), out = new Set<number>()
+  for (const c of own) {
+    const r0 = Math.floor(c / N), c0 = c % N
+    for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+      const r = r0 + dr, cc = c0 + dc
+      if (r >= 0 && r < N && cc >= 0 && cc < N && !own.has(r * N + cc)) out.add(r * N + cc)
+    }
+  }
+  return [...out]
+}
+
+/**
+ * Ships never touch, so the water around a sunk ship is known: these squares show as empty sea
+ * without wasting a shot on them (only squares not fired at yet, and never a ship's square).
+ */
+export function waterAround(fleet: Ship[], shots: number[]): Set<number> {
+  const { sunk, shipAt } = shotsAt(fleet, shots)
+  const tried = new Set(shots)
+  return new Set(fleet.flatMap((s, i) => (sunk[i] ? around(s) : [])).filter((c) => !tried.has(c) && !shipAt.has(c)))
+}
+
+/** Turn a ship around its first square, if it fits and doesn't touch the others. */
 export function rotate(fleet: Ship[], i: number): Ship[] {
   const s = fleet[i]
   const t: Ship = { ...s, dir: s.dir === 'h' ? 'v' : 'h' }
-  const others = new Set(fleet.filter((_, k) => k !== i).flatMap(cellsOf))
+  const others = new Set(fleet.filter((_, k) => k !== i).flatMap((x) => [...cellsOf(x), ...around(x)]))
   if (!inside(t) || cellsOf(t).some((c) => others.has(c))) return fleet
   return fleet.map((x, k) => (k === i ? t : x))
 }
@@ -92,7 +115,7 @@ export function replay(fleets: [Ship[], Ship[]], moves: number[]) {
 /** Where to fire next at a hidden fleet, from what my shots showed so far. */
 export function bestShot(fleet: Ship[], shots: number[], level: Level): number {
   const { hits, sunk, shipAt } = shotsAt(fleet, shots)
-  const tried = new Set(shots)
+  const tried = new Set([...shots, ...waterAround(fleet, shots)])
   const open = Array.from({ length: N * N }, (_, i) => i).filter((i) => !tried.has(i))
   const rnd = (xs: number[]) => xs[Math.floor(Math.random() * xs.length)]
   if (level === 'easy' && Math.random() < 0.6) return rnd(open)
@@ -115,7 +138,7 @@ export function bestShot(fleet: Ship[], shots: number[], level: Level): number {
   if (level === 'hard') {
     // Count how many ways each remaining ship could still lie across each square.
     const heat = Array(N * N).fill(0)
-    const missed = new Set(shots.filter((c) => !hits.has(c)))
+    const missed = new Set([...tried].filter((c) => !hits.has(c)))
     const sunkCells = new Set(fleet.filter((_, i) => sunk[i]).flatMap(cellsOf))
     for (const s of fleet.filter((_, i) => !sunk[i])) {
       for (const dir of ['h', 'v'] as const) for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
