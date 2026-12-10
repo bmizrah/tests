@@ -8,7 +8,7 @@ export const N = 10
 export type Level = 'easy' | 'medium' | 'hard'
 export interface Ship { size: number; r: number; c: number; dir: 'h' | 'v' }
 export const FLEET = [5, 4, 3, 3, 2]
-export const SHIP_NAMES: Record<number, string> = { 5: 'נושאת מטוסים', 4: 'ספינת קרב', 3: 'צוללת', 2: 'סירת סיור' }
+export const SHIP_NAMES: Record<number, string> = { 5: 'צוללת ענק', 4: 'צוללת תקיפה', 3: 'צוללת', 2: 'צוללת קטנה' }
 
 export const cellsOf = (s: Ship) => Array.from({ length: s.size }, (_, k) => (s.dir === 'h' ? s.r * N + s.c + k : (s.r + k) * N + s.c))
 const inside = (s: Ship) => s.r >= 0 && s.c >= 0 && (s.dir === 'h' ? s.r < N && s.c + s.size <= N : s.c < N && s.r + s.size <= N)
