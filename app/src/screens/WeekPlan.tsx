@@ -21,6 +21,9 @@ interface KidWeek {
   coins: number
 }
 
+/** A clearly different color per child in this view (by order), so two children with similar icons never look alike. */
+const KID_COLORS = ['bg-sky-500', 'bg-rose-500', 'bg-amber-500', 'bg-emerald-600', 'bg-violet-600', 'bg-slate-700']
+
 const HE_DAY_NAMES = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת']
 
 /** Everything each child has in the week that starts on `start` (routines, turns, one-offs – not open tasks or homework). */
@@ -82,6 +85,7 @@ export function WeekPlan({ onEdit }: { onEdit: (t: Task) => void }) {
   // Turns: daily-rotating ones change every day; the others go to one child for the whole week.
   const turns = state.tasks.filter((t) => t.active && !t.hidden && t.kind === 'rotation' && t.assignees.length)
   const kidById = new Map(plan.kids.map((k) => [k.kid.id, k.kid]))
+  const colorOf = new Map(plan.kids.map((k, i) => [k.kid.id, KID_COLORS[i % KID_COLORS.length]]))
 
   return (
     <div className="mb-6">
@@ -169,7 +173,7 @@ export function WeekPlan({ onEdit }: { onEdit: (t: Task) => void }) {
       {turns.length > 0 && (
         <section className="rounded-2xl bg-white border border-slate-200 p-3">
           <h3 className="font-bold text-slate-800 mb-1">🔄 התורנויות – של מי בכל יום</h3>
-          <p className="text-[11px] text-slate-500 mb-2">☀️ מתחלפת כל יום · 📅 אותו ילד כל השבוע. כדאי לבדוק גם את "שבוע הבא" כדי לראות איך זה מתחלף.</p>
+          <p className="text-[11px] text-slate-500 mb-2">לכל ילד צבע משלו. ☀️ מתחלפת כל יום · 📅 אותו ילד כל השבוע. כדאי לבדוק גם את "שבוע הבא" כדי לראות איך זה מתחלף.</p>
           <div className="grid gap-1 items-center" style={{ gridTemplateColumns: `repeat(7, minmax(0, 1fr))` }}>
             {HE_DAY_LETTERS.map((l, i) => <span key={i} className={`text-center text-[11px] font-bold ${dayKey(plan.dates[i]) === todayKey ? 'text-indigo-700' : 'text-slate-500'}`}>{l}</span>)}
             {turns.map((t) => {
@@ -184,17 +188,17 @@ export function WeekPlan({ onEdit }: { onEdit: (t: Task) => void }) {
                   <span>{t.icon}</span><span className="min-w-0 break-words">{t.title}</span><span className="shrink-0 text-[11px] font-normal text-slate-400">{daily ? '☀️ מתחלפת כל יום' : '📅 אותו ילד כל השבוע'}</span>
                 </button>,
                 ...(!daily && t.recurrence === 'weekly' && !t.days?.length
-                  ? [<span key={t.id + 'w'} className="h-7 rounded-md bg-violet-50 text-violet-900 text-xs font-semibold flex items-center justify-center gap-1" style={{ gridColumn: 'span 7' }}>
-                      {weekOwner ? <>{weekOwner.emoji} {weekOwner.name} – פעם אחת במהלך השבוע</> : '–'}
+                  ? [<span key={t.id + 'w'} className={`h-7 rounded-md text-xs font-semibold flex items-center justify-center gap-1 ${weekOwner ? `${colorOf.get(weekOwner.id)} text-white` : 'bg-slate-50 text-slate-400'}`} style={{ gridColumn: 'span 7' }}>
+                      {weekOwner ? <>{weekOwner.name} – פעם אחת במהלך השבוע</> : '–'}
                     </span>]
                   : cells.map((m, i) => (
-                      <span key={t.id + i} title={m?.name} className={`h-7 rounded-md flex items-center justify-center text-sm ${m ? 'bg-violet-50' : 'bg-slate-50 text-slate-300 text-xs'}`}>{m ? m.emoji : '·'}</span>
+                      <span key={t.id + i} title={m?.name} className={`h-7 min-w-0 rounded-md flex items-center justify-center text-[11px] font-bold overflow-hidden ${m ? `${colorOf.get(m.id)} text-white` : 'bg-slate-50 text-slate-300'}`}>{m ? m.name : '·'}</span>
                     ))),
               ]
             })}
           </div>
           <div className="flex flex-wrap gap-2 mt-2 text-[11px] text-slate-600">
-            {plan.kids.map((k) => <span key={k.kid.id}>{k.kid.emoji} = {k.kid.name}</span>)}
+            {plan.kids.map((k) => <span key={k.kid.id} className={`${colorOf.get(k.kid.id)} text-white font-bold rounded-md px-2 py-0.5`}>{k.kid.name}</span>)}
           </div>
         </section>
       )}
