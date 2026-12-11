@@ -26,6 +26,7 @@ The user is new to Claude Code: explain steps simply, in Hebrew, one step at a t
   - `taskLibrary.ts` – parents' library of ready-made chores/routines (category, age, [teen,kid] points); used ones marked, no duplicates
   - `games/` – 🎮 games room (Family tab): `checkers.ts`, `fourRow.ts`, `ttt.ts`, `reversi.ts`, `ships.ts`, `memory.ts`, `bulls.ts`, `word.ts`, `backgammon.ts`, `chess.ts` = pure rules + computer player (alpha-beta, time-limited); `shell.tsx` = setup, frame, players, result, personal records (localStorage); `rng.ts` = seeded random (same cards/dice on both phones), `sfx.ts` = sounds (Web Audio); `matches.ts` = phone-to-phone games (`state.matches`, the reducer replays and accepts only legal moves, push "your turn")
   - `screens/TaskBoard.tsx` – parents' task board: per child (`KidBoard`), all children grid (`TaskGrid`), quick actions sheet
+  - `screens/WeekPlan.tsx` – 📆 the week at a glance: load per child (balance), children × days, one day in detail, who has each turn each day (this week / next)
   - `screens/` – ChildApp (kid/teen skins), ParentApp, Family, Shopping, Wallet (kid money + parent wallets), Settings (parents), Rewards (parent tab "משימות ופרסים" → 🎁)
 - `app/server` – Node (≥22.13) HTTP server: SQLite (`node:sqlite`) in `app/data`, Server-Sent Events for live sync, family code + parent PIN auth, daily Shufersal catalog sync
 - `docs/DECISIONS.md` – product/tech decision log. **Update it whenever a decision is made.**

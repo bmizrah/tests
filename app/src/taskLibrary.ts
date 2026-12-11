@@ -18,8 +18,9 @@ export interface LibraryItem {
 }
 
 const SCHOOL_DAYS = [0, 1, 2, 3, 4]
+const FRIDAY = [5]
 
-export const LIBRARY_CATS = ['☀️ שגרת בוקר', '🌙 שגרת ערב', '🛏️ החדר שלי', '🍽️ מטבח', '🧺 כביסה', '🏠 הבית', '🌳 חוץ ובחוץ', '🐾 חיות', '📚 לימודים והתפתחות', '❤️ עזרה במשפחה'] as const
+export const LIBRARY_CATS = ['☀️ שגרת בוקר', '🌙 שגרת ערב', '🛏️ החדר שלי', '🍽️ מטבח', '🧺 כביסה', '🏠 הבית', '🌳 חוץ ובחוץ', '🐾 חיות', '📚 לימודים והתפתחות', '❤️ עזרה במשפחה', '🕯️ הכנה לשבת'] as const
 
 const L = (cat: (typeof LIBRARY_CATS)[number], items: Omit<LibraryItem, 'cat'>[]): LibraryItem[] => items.map((i) => ({ ...i, cat }))
 
@@ -64,7 +65,6 @@ export const LIBRARY: LibraryItem[] = [
     { title: 'לשטוף רצפה', icon: '🪣', kind: 'rotation', recurrence: 'weekly', for: 'teen', points: [25, 30], needsApproval: true },
     { title: 'לנקות את המקלחת והכיור', icon: '🛁', kind: 'rotation', recurrence: 'weekly', for: 'all', points: [25, 35], needsApproval: true },
     { title: 'לנגב אבק מהמדפים', icon: '🪶', kind: 'rotation', recurrence: 'weekly', for: 'kid', points: [10, 15] },
-    { title: 'לסדר את הסלון לפני שבת', icon: '🛋️', kind: 'rotation', recurrence: 'weekly', for: 'all', points: [15, 20] },
     { title: 'לסדר נעליים בכניסה', icon: '👟', kind: 'rotation', recurrence: 'daily', for: 'kid', points: [5, 5] },
   ]),
   ...L('🌳 חוץ ובחוץ', [
@@ -92,6 +92,23 @@ export const LIBRARY: LibraryItem[] = [
     { title: 'לאסוף אח או אחות מחוג', icon: '🚶', kind: 'bounty', recurrence: 'once', for: 'teen', points: [20, 20], needsApproval: true },
     { title: 'להכין ארוחת בוקר לכולם בשבת', icon: '🥞', kind: 'bounty', recurrence: 'once', for: 'all', points: [30, 40], needsApproval: true },
     { title: 'להתקשר לסבא / סבתא', icon: '☎️', kind: 'routine', recurrence: 'weekly', for: 'all', points: [10, 10] },
+  ]),
+  // Friday chores: once a week, shown on Friday; turns move between the children every week.
+  ...L('🕯️ הכנה לשבת', [
+    { title: 'לערוך את שולחן השבת (מפה, צלחות, כוסות)', icon: '🍽️', kind: 'rotation', recurrence: 'weekly', for: 'all', points: [15, 20], days: FRIDAY },
+    { title: 'לפתוח את השולחן ולהוסיף כיסאות', icon: '🪑', kind: 'rotation', recurrence: 'weekly', for: 'all', points: [10, 10], days: FRIDAY },
+    { title: 'להכין את הפמוטים והנרות להדלקה', icon: '🕯️', kind: 'rotation', recurrence: 'weekly', for: 'all', points: [10, 10], days: FRIDAY },
+    { title: 'להדליק נרות שבת יחד', icon: '🕯️', kind: 'routine', recurrence: 'weekly', for: 'all', points: [5, 5], days: FRIDAY },
+    { title: 'להכין את הקידוש: גביע, יין, חלות וכיסוי', icon: '🍷', kind: 'rotation', recurrence: 'weekly', for: 'all', points: [10, 10], days: FRIDAY },
+    { title: 'להביא הדס לקידוש', icon: '🌿', kind: 'rotation', recurrence: 'weekly', for: 'all', points: [5, 10], days: FRIDAY },
+    { title: 'לשטוף את הסלון', icon: '🪣', kind: 'rotation', recurrence: 'weekly', for: 'teen', points: [25, 30], needsApproval: true, days: FRIDAY },
+    { title: 'לסדר את הסלון לפני שבת', icon: '🛋️', kind: 'rotation', recurrence: 'weekly', for: 'all', points: [15, 20], days: FRIDAY },
+    { title: 'לנקות את השירותים לפני שבת', icon: '🚽', kind: 'rotation', recurrence: 'weekly', for: 'teen', points: [20, 25], needsApproval: true, days: FRIDAY },
+    { title: 'לעזור בבישולים לשבת', icon: '🍲', kind: 'rotation', recurrence: 'weekly', for: 'all', points: [20, 25], days: FRIDAY },
+    { title: 'להכין פלטה ומיחם', icon: '♨️', kind: 'rotation', recurrence: 'weekly', for: 'teen', points: [10, 10], days: FRIDAY },
+    { title: 'לכוון שעון שבת ואורות', icon: '💡', kind: 'rotation', recurrence: 'weekly', for: 'teen', points: [5, 5], days: FRIDAY },
+    { title: 'להתקלח ולהתלבש לשבת בזמן', icon: '👔', kind: 'routine', recurrence: 'weekly', for: 'all', points: [5, 5], days: FRIDAY },
+    { title: 'לפנות את השולחן אחרי סעודת שבת', icon: '🧽', kind: 'rotation', recurrence: 'weekly', for: 'all', points: [15, 20], days: [6] },
   ]),
 ]
 

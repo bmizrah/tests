@@ -15,6 +15,7 @@ import { Schedule } from './Schedule'
 import { LIBRARY, LIBRARY_CATS, sameTitle, type LibraryItem } from '../taskLibrary'
 import { RewardsManager } from './Rewards'
 import { KidBoard, TaskGrid } from './TaskBoard'
+import { WeekPlan } from './WeekPlan'
 
 type TabId = 'approve' | 'tasks' | 'week' | 'wallets' | 'groceries' | 'family'
 
@@ -137,10 +138,10 @@ function Tasks({ member }: { member: Member }) {
   const [confirmDel, setConfirmDel] = useState<string | null>(null)
   const hiddenCount = active.filter((t) => t.hidden).length
   // Homework whose date passed and that wasn't marked done.
-  type Mode = 'kid' | 'grid' | 'type' | 'library'
+  type Mode = 'kid' | 'week' | 'grid' | 'type' | 'library'
   const [mode, setModeState] = useState<Mode>(() => {
     const m = localStorage.getItem('tasks-mode')
-    return m === 'grid' || m === 'type' || m === 'library' ? m : 'kid'
+    return m === 'week' || m === 'grid' || m === 'type' || m === 'library' ? m : 'kid'
   })
   const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem('tasks-mode', m) } catch { /* ignore */ } }
   const view = mode === 'type' ? 'all' : mode
@@ -189,8 +190,8 @@ function Tasks({ member }: { member: Member }) {
         <button onClick={addPack} className={btnGhost}>✨ משימות לפי גיל</button>
       </div>
       {(mode === 'grid' || mode === 'type') && <RemindersBoard member={member} />}
-      <div className="grid grid-cols-4 gap-1 bg-white border border-slate-200 rounded-2xl p-1 mb-4">
-        {([['kid', '👧', 'לפי ילד'], ['grid', '📊', 'כל הילדים'], ['type', '🗂️', 'לפי סוג'], ['library', '📚', 'רעיונות']] as const).map(([id, icon, label]) => (
+      <div className="grid grid-cols-5 gap-1 bg-white border border-slate-200 rounded-2xl p-1 mb-4">
+        {([['kid', '👧', 'לפי ילד'], ['week', '📆', 'השבוע'], ['grid', '📊', 'כל הילדים'], ['type', '🗂️', 'לפי סוג'], ['library', '📚', 'רעיונות']] as const).map(([id, icon, label]) => (
           <button key={id} onClick={() => setMode(id)}
             className={`rounded-xl py-1.5 flex flex-col items-center text-xs font-semibold ${mode === id ? 'bg-slate-900 text-white' : 'text-slate-600'}`}>
             <span className="text-base leading-5">{icon}</span>{label}
@@ -217,6 +218,7 @@ function Tasks({ member }: { member: Member }) {
         else { setTemplate(fromLibrary(item, kids)); setEditing('new') }
       }} />}
       {mode === 'kid' && <KidBoard member={member} onEdit={setEditing} onSwap={setSwapping} onNew={(tpl) => { setTemplate(tpl); setEditing('new') }} />}
+      {mode === 'week' && <WeekPlan onEdit={setEditing} />}
       {mode === 'grid' && <TaskGrid onEdit={setEditing} onSwap={setSwapping} />}
       {mode !== 'library' && overdue.length > 0 && (
         <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 mb-4">
