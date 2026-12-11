@@ -43,11 +43,15 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
   const [photoFor, setPhotoFor] = useState<TodayItem | null>(null)
   const [sending, setSending] = useState(false)
   const PENDING = 'photo-pending'
+  // On a phone where the camera already closed the app (low memory), the gallery comes first.
+  const [cameraFailed, setCameraFailed] = useState(() => { try { return localStorage.getItem('photo-camera-failed') === '1' } catch { return false } })
   useEffect(() => {
     // Back from the camera into a reloaded app: the photo was lost – say so instead of silence.
     const id = sessionStorage.getItem(PENDING)
     if (!id) return
     sessionStorage.removeItem(PENDING)
+    try { localStorage.setItem('photo-camera-failed', '1') } catch { /* ignore */ }
+    setCameraFailed(true)
     const t = state.tasks.find((x) => x.id === id)
     if (t) { setPhotoFor(null); setToast(`📸 התמונה של "${t.title}" לא נשלחה. לחצו שוב על המשימה – אפשר גם לבחור תמונה מהגלריה`); setTimeout(() => setToast(null), 6000) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -109,11 +113,12 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
       <input ref={gallery} type="file" accept="image/*" className="hidden" onChange={(e) => void onPhoto(e.target.files?.[0], e.target)} />
       <Sheet open={!!photoFor} onClose={() => !sending && setPhotoFor(null)} title={`📸 ${photoFor?.task.title ?? ''}`}>
         <p className="text-sm text-slate-600 mb-3">מצרפים תמונה של מה שעשית, והיא נשלחת להורים לאישור.</p>
-        <div className="grid gap-2">
-          <button disabled={sending} onClick={() => pickPhoto('camera')} className={btnPrimary}>{sending ? '📸 שולח…' : '📷 לצלם עכשיו'}</button>
-          <button disabled={sending} onClick={() => pickPhoto('gallery')} className={btnGhost}>🖼️ לבחור תמונה מהגלריה</button>
+        {cameraFailed && <p className="text-xs text-amber-800 bg-amber-50 rounded-xl px-3 py-2 mb-3">בטלפון הזה המצלמה סוגרת את האפליקציה (מחסור בזיכרון). צלמו קודם במצלמה הרגילה, ואז חזרו לכאן ובחרו את התמונה מהגלריה 👇</p>}
+        <div className={`flex gap-2 ${cameraFailed ? 'flex-col-reverse' : 'flex-col'}`}>
+          <button disabled={sending} onClick={() => pickPhoto('camera')} className={cameraFailed ? btnGhost : btnPrimary}>{sending ? '📸 שולח…' : '📷 לצלם עכשיו'}</button>
+          <button disabled={sending} onClick={() => pickPhoto('gallery')} className={cameraFailed ? btnPrimary : btnGhost}>{sending && cameraFailed ? '📸 שולח…' : '🖼️ לבחור תמונה מהגלריה'}</button>
         </div>
-        <p className="text-[11px] text-slate-400 mt-3">אם המצלמה לא חוזרת לאפליקציה: מצלמים במצלמה הרגילה, ואז בוחרים את התמונה מהגלריה.</p>
+        {!cameraFailed && <p className="text-[11px] text-slate-400 mt-3">אם המצלמה לא חוזרת לאפליקציה: מצלמים במצלמה הרגילה, ואז בוחרים את התמונה מהגלריה.</p>}
       </Sheet>
       {/* Header */}
       <header className={`text-white px-4 pt-6 pb-5 ${teen ? 'bg-slate-900' : `bg-gradient-to-br ${pal(member).grad} rounded-b-[2rem] shadow-md`}`}>
