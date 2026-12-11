@@ -13,7 +13,8 @@ type Status = 'loading' | 'login' | 'ready' | 'offline'
 
 interface Store {
   state: AppState
-  dispatch: (a: Action) => void
+  /** Applies the action at once; resolves true when the server took it (false: it said why, and the screen was refreshed). */
+  dispatch: (a: Action) => Promise<boolean>
   parentId: string | null
   enterParent: (memberId: string, pin: string) => Promise<string | null>
   exitParent: () => Promise<void>
@@ -75,20 +76,20 @@ export function StoreProvider({ children, fallback }: { children: ReactNode; fal
 
   const flashError = (msg: string) => {
     setError(msg)
-    setTimeout(() => setError(null), 3000)
+    setTimeout(() => setError(null), 4500)
   }
 
   const dispatch = useCallback((a: Action) => {
     setState((s) => (s ? reducer(s, a) : s)) // optimistic
-    api<{ error?: string }>('/api/action', { method: 'POST', json: { action: a } })
+    const refresh = () => api<{ rev: number; state: AppState }>('/api/state').then((x) => { if (x.ok) { rev.current = x.data.rev; setState(x.data.state) } }).catch(() => {})
+    return api<{ error?: string }>('/api/action', { method: 'POST', json: { action: a } })
       .then((r) => {
+        if (r.ok) return true
         if (r.status === 401) setStatus('login')
-        else if (!r.ok) {
-          flashError(r.data.error ?? 'הפעולה נכשלה')
-          api<{ rev: number; state: AppState }>('/api/state').then((x) => { if (x.ok) { rev.current = x.data.rev; setState(x.data.state) } })
-        }
+        else { flashError(r.data.error ?? 'הפעולה נכשלה'); void refresh() }
+        return false
       })
-      .catch(() => flashError('אין חיבור לשרת הבית'))
+      .catch(() => { flashError('אין חיבור לשרת הבית – זה לא נשלח'); void refresh(); return false })
   }, [])
 
   const enterParent = useCallback(async (memberId: string, pin: string) => {

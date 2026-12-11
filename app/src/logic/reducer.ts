@@ -203,6 +203,24 @@ function addMatch(all: Match[] | undefined, x: Match): Match[] {
   return [...keep, x].slice(-40)
 }
 
+/**
+ * Why a child's "done" would change nothing – shown on their phone instead of a silent "sent" (decision 50).
+ * null = it will be accepted.
+ */
+export function completeProblem(state: AppState, a: Extract<Action, { type: 'complete' }>): string | null {
+  const task = state.tasks.find((t) => t.id === a.taskId)
+  const member = state.members.find((m) => m.id === a.memberId)
+  if (!task || !member || !task.active) return 'המשימה הזאת כבר לא קיימת'
+  const mine = tasksFor(state, member)
+  if (![...mine.routine, ...mine.chores, ...mine.homework, ...mine.bounties].some((i) => i.task.id === task.id))
+    return task.kind === 'rotation' ? 'התור של המשימה הזאת עבר למישהו אחר – הרשימה התעדכנה' : 'המשימה הזאת כבר לא ברשימה שלך היום'
+  const pk = periodKey(task)
+  if (state.completions.some((c) => c.taskId === task.id && c.periodKey === pk && c.status !== 'rejected' && (task.kind === 'bounty' || c.memberId === a.memberId)))
+    return task.kind === 'bounty' ? 'מישהו אחר כבר לקח את המשימה הזאת' : 'המשימה הזאת כבר סומנה'
+  if (task.needsPhoto && task.needsApproval && !(typeof a.photo === 'string' && PHOTO_ID.test(a.photo))) return 'צריך לצרף תמונה – נסו שוב'
+  return null
+}
+
 export function reducer(state: AppState, a: Action): AppState {
   syncClock(state)
   switch (a.type) {

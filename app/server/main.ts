@@ -14,7 +14,7 @@ import { syncClock } from '../src/lib/clock'
 import { extname, join, normalize, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
-import { ACTION_TYPES, migrate, reducer, requiresParent, type Action } from '../src/logic/reducer'
+import { ACTION_TYPES, completeProblem, migrate, reducer, requiresParent, type Action } from '../src/logic/reducer'
 import { createSeed } from '../src/seed'
 import { dayOf, parseFredCsv } from '../src/lib/market'
 import { shufersalCode } from '../src/lib/shufersalCart'
@@ -452,6 +452,11 @@ function handleAction(res: ServerResponse, session: Session, action: Action) {
   try {
     const prev = state
     const next = reducer(state, action)
+    if (next === state && action.type === 'complete') {
+      const why = completeProblem(state, action) ?? 'לא הצלחנו לסמן – נסו שוב'
+      console.log(`[complete] ${new Date().toLocaleString('he-IL')} refused ${action.memberId} ${action.taskId}${action.photo ? ' (photo)' : ''}: ${why}`)
+      return send(res, 409, { error: why })
+    }
     if (next !== state) {
       commit(next)
       try { afterAction(prev, next) } catch (e) { console.error('[push]', e) }

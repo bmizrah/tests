@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { TaskCard, type Skin } from '../components/TaskCard'
 import { BadgesRow } from '../components/Badges'
 import { SwapAsk, SwapInbox } from '../components/Swaps'
@@ -36,40 +36,58 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
   const pending = pendingOf(state, member.id)
   const lists = tasksFor(state, member)
 
-  // 📸 chores: "done" opens the camera; the task is sent for approval with the photo.
+  // 📸 chores: "done" asks for a photo (camera or gallery); the task is sent for approval with it.
+  // The task waiting for its photo is also kept in sessionStorage: some phones reload the app while the camera is open.
   const camera = useRef<HTMLInputElement>(null)
+  const gallery = useRef<HTMLInputElement>(null)
   const [photoFor, setPhotoFor] = useState<TodayItem | null>(null)
   const [sending, setSending] = useState(false)
-  const onPhoto = async (file: File | undefined) => {
+  const PENDING = 'photo-pending'
+  useEffect(() => {
+    // Back from the camera into a reloaded app: the photo was lost – say so instead of silence.
+    const id = sessionStorage.getItem(PENDING)
+    if (!id) return
+    sessionStorage.removeItem(PENDING)
+    const t = state.tasks.find((x) => x.id === id)
+    if (t) { setPhotoFor(null); setToast(`📸 התמונה של "${t.title}" לא נשלחה. לחצו שוב על המשימה – אפשר גם לבחור תמונה מהגלריה`); setTimeout(() => setToast(null), 6000) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const pickPhoto = (from: 'camera' | 'gallery') => {
+    if (!photoFor) return
+    try { sessionStorage.setItem(PENDING, photoFor.task.id) } catch { /* ignore */ }
+    ;(from === 'camera' ? camera : gallery).current?.click()
+  }
+  const onPhoto = async (file: File | undefined, input: HTMLInputElement) => {
     const item = photoFor
-    if (camera.current) camera.current.value = ''
+    input.value = ''
+    try { sessionStorage.removeItem(PENDING) } catch { /* ignore */ }
     if (!file || !item) return
     setSending(true)
     try {
       const photo = await uploadPhoto(file)
-      dispatch({ type: 'complete', taskId: item.task.id, memberId: member.id, photo })
-      flash('📸 נשלח לאישור ⏳')
+      const ok = await dispatch({ type: 'complete', taskId: item.task.id, memberId: member.id, photo })
+      if (ok) flash('📸 נשלח לאישור ⏳')
+      setPhotoFor(null)
     } catch (e) {
-      flash(e instanceof Error ? e.message : 'לא הצלחנו לשלוח את התמונה')
+      // keep the sheet open so they can try again right away
+      setToast(e instanceof Error ? e.message : 'לא הצלחנו לשלוח את התמונה'); setTimeout(() => setToast(null), 4500)
     } finally {
       setSending(false)
-      setPhotoFor(null)
     }
   }
 
   const doTask = (item: TodayItem) => {
     if (item.task.needsPhoto && item.task.needsApproval) {
       setPhotoFor(item)
-      camera.current?.click()
       return
     }
     const pts = item.task.kind === 'homework' ? homeworkPoints(item.task) : taskPoints(item.task, member.id)
-    dispatch({ type: 'complete', taskId: item.task.id, memberId: member.id })
-    if (needsOk(item.task, member.id)) flash('נשלח לאישור ⏳')
-    else {
-      const after = levelInfo(xp + pts).level
-      flash(after > lvl.level ? `🎉 עלית לרמה ${after}!` : `+${pts} ${cur} 💪`)
-    }
+    const after = levelInfo(xp + pts).level
+    void dispatch({ type: 'complete', taskId: item.task.id, memberId: member.id }).then((ok) => {
+      if (!ok) return
+      if (needsOk(item.task, member.id)) flash('נשלח לאישור ⏳')
+      else flash(after > lvl.level ? `🎉 עלית לרמה ${after}!` : `+${pts} ${cur} 💪`)
+    })
   }
   const [fixing, setFixing] = useState<Task | null>(null)
   const [swapping, setSwapping] = useState<Task | null>(null)
@@ -87,7 +105,16 @@ export function ChildApp({ member, onSwitch }: { member: Member; onSwitch: () =>
       <Toast text={sending ? '📸 שולח את התמונה…' : toast} />
       {swapping && <SwapAsk member={member} task={swapping} onClose={() => setSwapping(null)} onSent={() => flash('🔄 הבקשה נשלחה')} />}
       {fixing && <FixHomework key={fixing.id} task={fixing} member={member} done={!!lists.homework.find((i) => i.task.id === fixing.id)?.done} onClose={() => setFixing(null)} />}
-      <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onPhoto(e.target.files?.[0])} />
+      <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void onPhoto(e.target.files?.[0], e.target)} />
+      <input ref={gallery} type="file" accept="image/*" className="hidden" onChange={(e) => void onPhoto(e.target.files?.[0], e.target)} />
+      <Sheet open={!!photoFor} onClose={() => !sending && setPhotoFor(null)} title={`📸 ${photoFor?.task.title ?? ''}`}>
+        <p className="text-sm text-slate-600 mb-3">מצרפים תמונה של מה שעשית, והיא נשלחת להורים לאישור.</p>
+        <div className="grid gap-2">
+          <button disabled={sending} onClick={() => pickPhoto('camera')} className={btnPrimary}>{sending ? '📸 שולח…' : '📷 לצלם עכשיו'}</button>
+          <button disabled={sending} onClick={() => pickPhoto('gallery')} className={btnGhost}>🖼️ לבחור תמונה מהגלריה</button>
+        </div>
+        <p className="text-[11px] text-slate-400 mt-3">אם המצלמה לא חוזרת לאפליקציה: מצלמים במצלמה הרגילה, ואז בוחרים את התמונה מהגלריה.</p>
+      </Sheet>
       {/* Header */}
       <header className={`text-white px-4 pt-6 pb-5 ${teen ? 'bg-slate-900' : `bg-gradient-to-br ${pal(member).grad} rounded-b-[2rem] shadow-md`}`}>
         <div className="max-w-xl mx-auto">
