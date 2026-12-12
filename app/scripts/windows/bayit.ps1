@@ -95,10 +95,11 @@ switch ($Command) {
     $me = "$env:USERDOMAIN\$env:USERNAME"
     # With no one signed in the task has no %OneDrive%, so fix the cloud backup folder now, while it is known.
     $backupDir = if ($env:BACKUP_DIR) { $env:BACKUP_DIR } elseif ($env:OneDrive) { Join-Path $env:OneDrive 'BayitBackups' } else { '' }
-    $setBackup = if ($backupDir) { "`$env:BACKUP_DIR='$backupDir'; " } else { '' }
-    # Hidden PowerShell runs node and appends everything it prints to data\server.log.
-    $inner = "Set-Location -LiteralPath '$App'; $setBackup& '$node' --disable-warning=ExperimentalWarning dist-server/main.js *>> '$Log'"
-    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -Command `"$inner`"" -WorkingDirectory $App
+    # Hidden PowerShell runs serve.ps1: it starts node (output appended to data\server.log) and restarts it
+    # if it crashes or stops answering (decision 51).
+    $serve = Join-Path $PSScriptRoot 'serve.ps1'
+    $backupArg = if ($backupDir) { " -BackupDir `"$backupDir`"" } else { '' }
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$serve`"$backupArg" -WorkingDirectory $App
     # Starts when Windows boots (30 s later, so the network is up) - no one has to sign in.
     # Also at sign-in as a safety net (a second copy never starts: MultipleInstances = IgnoreNew).
     $atBoot = New-ScheduledTaskTrigger -AtStartup
@@ -142,11 +143,17 @@ switch ($Command) {
       try {
         $kinds = ($t.Triggers | ForEach-Object { $_.CimClass.CimClassName -replace '^MSFT_Task|Trigger$', '' }) -join ' + '
         Say "Starts on: $kinds (runs as $($t.Principal.LogonType))"
+        $watch = if ($t.Actions[0].Arguments -match 'serve\.ps1') { 'on (restarts the server if it crashes or stops answering)' } else { 'off - run install-autostart.cmd as administrator to turn it on' }
+        Say "Watchdog: $watch"
       } catch { }
     }
     $id = Get-ServerPid
     if ($id) { Say "Server: RUNNING on port $Port (process $id)" 'Green' } else { Say 'Server: NOT RUNNING' 'Red' }
-    if (Test-Path $Log) { Say "`n--- last lines of $Log ---"; Get-Content $Log -Tail 15 }
+    if (Test-Path $Log) {
+      $restarts = @(Select-String -LiteralPath (Join-Path $DataDir 'watchdog.log') -Pattern '(again|restarting)' -ErrorAction SilentlyContinue)
+      if ($restarts.Count) { Say "Watchdog restarts so far: $($restarts.Count) (last: $($restarts[-1].Line))" 'Yellow' }
+      Say "`n--- last lines of $Log ---"; Get-Content $Log -Tail 15
+    }
   }
   'update' {
     Set-Location -LiteralPath $App
