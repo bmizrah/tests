@@ -180,6 +180,8 @@ export interface Completion {
   /** Extra coins the parent added on approval (already included in `points`). */
   bonus?: number
   reviewedAt?: number
+  /** The parent who approved / sent it back (or recorded it). */
+  reviewedBy?: string
 }
 
 export interface Reward {

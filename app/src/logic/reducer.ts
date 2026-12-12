@@ -29,7 +29,9 @@ export type Action =
   | { type: 'complete'; taskId: string; memberId: string; photo?: string }
   | { type: 'undo'; completionId: string }
   | { type: 'mentor'; teenId: string; kidId: string; note: string }
-  | { type: 'review'; completionId: string; approve: boolean; note?: string; bonus?: number }
+  | { type: 'review'; completionId: string; approve: boolean; note?: string; bonus?: number; by?: string }
+  /** A parent records a mentoring session the children didn't send themselves – approved at once. */
+  | { type: 'mentorGrant'; teenId: string; kidId: string; note: string; by?: string }
   | { type: 'addTask'; task: Omit<Task, 'id' | 'active' | 'createdAt'> }
   | { type: 'archiveTask'; taskId: string }
   | { type: 'addTest'; memberId: string; subject: string; date: string }
@@ -106,7 +108,7 @@ export type Action =
 
 /** Actions only a parent (signed in with a PIN) may perform. */
 export const PARENT_ONLY: ReadonlySet<Action['type']> = new Set([
-  'review', 'archiveTask', 'grant', 'cancelPurchase', 'setGoal', 'reset', 'shopToggleCart', 'shopCheckout', 'shopApprove', 'basketToggle',
+  'review', 'mentorGrant', 'archiveTask', 'grant', 'cancelPurchase', 'setGoal', 'reset', 'shopToggleCart', 'shopCheckout', 'shopApprove', 'basketToggle',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings', 'payAllowance', 'payout',
   'resetActivity', 'timeTravel', 'nudge', 'adjust', 'resolveMoneyRequest', 'giveExtra', 'removeExtra',
   'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver',
@@ -116,7 +118,7 @@ export const PARENT_ONLY: ReadonlySet<Action['type']> = new Set([
 
 /** Every action type – the server rejects anything else. */
 export const ACTION_TYPES: ReadonlySet<Action['type']> = new Set<Action['type']>([
-  'complete', 'undo', 'mentor', 'review', 'addTask', 'archiveTask', 'addTest', 'editHomework', 'swapAsk', 'swapAnswer', 'swapCancel', 'buy', 'grant', 'cancelPurchase',
+  'complete', 'undo', 'mentor', 'mentorGrant', 'review', 'addTask', 'archiveTask', 'addTest', 'editHomework', 'swapAsk', 'swapAnswer', 'swapCancel', 'buy', 'grant', 'cancelPurchase',
   'setGoal', 'reset', 'shopAdd', 'shopQty', 'shopRemove', 'shopToggleCart', 'shopCheckout', 'shopApprove', 'basketToggle',
   'updateTask', 'addTasks', 'upsertReward', 'removeReward', 'setSettings',
   'payAllowance', 'payout', 'convertCoins', 'deposit', 'depositWithdraw', 'setSavingsGoal', 'nudge', 'nudgeSeen', 'adjust', 'requestMoney', 'resolveMoneyRequest', 'giveExtra', 'removeExtra', 'saveActivity', 'removeActivity', 'skipActivity', 'setRide', 'saveDriver', 'removeDriver', 'announce', 'removeAnnouncement', 'announceSeen', 'sendKudos', 'kudosSeen', 'setProfile', 'setMember', 'saveDate', 'removeDate', 'goalReached',
@@ -283,10 +285,30 @@ export function reducer(state: AppState, a: Action): AppState {
       const bonus = a.approve && typeof a.bonus === 'number' && a.bonus > 0 ? Math.min(100, Math.floor(a.bonus)) : 0
       return {
         ...state,
-        completions: state.completions.map((c) => (c.id === a.completionId && c.status === 'pending'
-          ? { ...c, status: a.approve ? 'approved' : 'rejected', points: c.points + bonus, note, bonus: bonus || undefined, reviewedAt: clockNow() }
+        // A parent can also change their mind about something sent back (rejected → approved), from the history.
+        completions: state.completions.map((c) => (c.id === a.completionId && (c.status === 'pending' || (a.approve && c.status === 'rejected'))
+          ? { ...c, status: a.approve ? 'approved' : 'rejected', points: c.points + bonus, note: note ?? (c.status === 'rejected' ? undefined : c.note), bonus: bonus || undefined, reviewedAt: clockNow(), reviewedBy: a.by || undefined }
           : c)),
       }
+    }
+    case 'mentorGrant': {
+      const ids = new Set(state.members.filter((m) => m.role !== 'parent').map((m) => m.id))
+      if (!ids.has(a.teenId) || !ids.has(a.kidId) || a.teenId === a.kidId) return state
+      const note = typeof a.note === 'string' ? a.note.trim().slice(0, 80) : ''
+      const c: Completion = {
+        id: uid(),
+        taskId: 'mentor',
+        title: note ? `שעת מנטור: ${note}` : 'שעת מנטור',
+        memberId: a.teenId,
+        partnerId: a.kidId,
+        periodKey: dayKey(),
+        points: MENTOR_POINTS,
+        status: 'approved',
+        createdAt: clockNow(),
+        reviewedAt: clockNow(),
+        reviewedBy: a.by || undefined,
+      }
+      return { ...state, completions: [...state.completions, c] }
     }
     case 'addTask':
       return { ...state, tasks: [...state.tasks, { ...a.task, id: uid(), active: true, createdAt: clockNow() }] }

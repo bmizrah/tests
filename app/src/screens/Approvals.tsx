@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Avatar, Empty, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
 import { children, overdueHomework, tasksFor } from '../lib/game'
-import { useStore } from '../store'
+import { MENTOR_POINTS, useStore } from '../store'
 import type { Completion } from '../types'
 import { photoUrl } from '../browser/photo'
 import { clockNow } from '../lib/clock'
@@ -129,6 +129,7 @@ export function Approvals({ onManageRewards }: { onManageRewards?: () => void } 
       </Section>
 
       <TodaySummary />
+      <History />
 
       {viewing?.photo && (
         <div className="fixed inset-0 z-40 bg-black/90 flex flex-col items-center justify-center p-4" onClick={() => setViewing(null)}>
@@ -147,6 +148,95 @@ export function Approvals({ onManageRewards }: { onManageRewards?: () => void } 
       {praising && <PraiseSheet c={praising} name={byId(praising.memberId).name} cur={cur} onClose={() => setPraising(null)}
         onSend={(bonus, note) => { approve(praising, bonus, note); setPraising(null) }} />}
     </>
+  )
+}
+
+/** 🕓 What was approved / sent back in the last 7 days, and by which parent – plus recording a mentoring session. */
+function History() {
+  const { state, dispatch } = useStore()
+  const [open, setOpen] = useState(false)
+  const [kid, setKid] = useState<string>('all')
+  const [mentoring, setMentoring] = useState(false)
+  const byId = (id?: string) => state.members.find((m) => m.id === id)
+  const since = clockNow() - 7 * 864e5
+  const list = useMemo(() => state.completions
+    .filter((c) => c.status !== 'pending' && (c.reviewedAt ?? 0) > since && (kid === 'all' || c.memberId === kid || c.partnerId === kid))
+    .sort((a, b) => (b.reviewedAt ?? 0) - (a.reviewedAt ?? 0)), [state.completions, since, kid])
+  const rejected = list.filter((c) => c.status === 'rejected').length
+  const when = (ms: number) => { const d = new Date(ms); return `${['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'][d.getDay()]} ${d.getDate()}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
+  const kids = children(state)
+  return (
+    <Section title="🕓 מה אושר ומה הוחזר" aside={<button className="text-xs text-indigo-600" onClick={() => setOpen(!open)}>{open ? 'להסתיר' : `7 ימים אחרונים (${list.length}) ←`}</button>}>
+      <button onClick={() => setMentoring(true)} className="w-full mb-2 rounded-2xl bg-violet-50 border border-violet-200 text-violet-800 font-semibold py-2.5 text-sm">🤝 לרשום שעת מנטור (מישהו עזר לאח/אחות)</button>
+      {open && (
+        <>
+          <div className="flex gap-1.5 mb-2 overflow-x-auto">
+            {[{ id: 'all', name: 'כולם' }, ...kids].map((k) => (
+              <button key={k.id} onClick={() => setKid(k.id)} className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${kid === k.id ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>{k.name}</button>
+            ))}
+          </div>
+          {rejected > 0 && <p className="text-xs text-slate-500 mb-2 px-1">↩️ {rejected} הוחזרו. אם הוחזר בטעות – "לאשר בכל זאת".</p>}
+          <div className="grid grid-cols-1 gap-1.5">
+            {list.length === 0 && <Empty>אין כלום בשבוע האחרון</Empty>}
+            {list.map((c) => {
+              const m = byId(c.memberId), partner = byId(c.partnerId), by = byId(c.reviewedBy)
+              const ok = c.status === 'approved'
+              return (
+                <div key={c.id} className={`min-w-0 rounded-xl border p-2.5 text-sm ${ok ? 'bg-white border-slate-200' : 'bg-rose-50/60 border-rose-200'}`}>
+                  <div className="flex items-start gap-2">
+                    <span className="shrink-0">{ok ? '✅' : '↩️'}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="font-semibold leading-snug break-words">{c.title}</div>
+                      <div className="text-xs text-slate-500">
+                        {m?.name}{partner ? ` ← עזר/ה ל${partner.name}` : ''} · {ok ? `+${c.points}` : 'בלי מטבעות'} · {when(c.reviewedAt ?? c.createdAt)}{by ? ` · ${ok ? 'אישר/ה' : 'החזיר/ה'}: ${by.name}` : ''}
+                      </div>
+                      {c.note && <div className="text-xs text-slate-600 mt-0.5">💬 "{c.note}"</div>}
+                    </div>
+                    {!ok && <button onClick={() => dispatch({ type: 'review', completionId: c.id, approve: true })} className="shrink-0 rounded-full bg-emerald-500 text-white text-xs font-semibold px-2.5 py-1.5">לאשר בכל זאת</button>}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
+      {mentoring && <MentorSheet onClose={() => setMentoring(false)} onSend={(teenId, kidId, note) => { dispatch({ type: 'mentorGrant', teenId, kidId, note }); setMentoring(false) }} />}
+    </Section>
+  )
+}
+
+function MentorSheet({ onClose, onSend }: { onClose: () => void; onSend: (teenId: string, kidId: string, note: string) => void }) {
+  const { state } = useStore()
+  const kids = children(state)
+  const [helper, setHelper] = useState('')
+  const [helped, setHelped] = useState('')
+  const [note, setNote] = useState('')
+  const pick = (value: string, set: (id: string) => void, other: string) => (
+    <div className="flex gap-1.5 flex-wrap">
+      {kids.map((k) => (
+        <button key={k.id} disabled={k.id === other} onClick={() => set(k.id)}
+          className={`rounded-full pl-3 pr-1 py-1 text-sm font-semibold flex items-center gap-1.5 border disabled:opacity-30 ${value === k.id ? 'bg-violet-600 text-white border-violet-600' : 'bg-white border-slate-200'}`}>
+          <span>{k.emoji}</span>{k.name}
+        </button>
+      ))}
+    </div>
+  )
+  return (
+    <Sheet open onClose={onClose} title="🤝 לרשום שעת מנטור">
+      <div className="grid gap-3">
+        <div><div className="text-sm font-semibold mb-1.5">מי עזר/ה?</div>{pick(helper, setHelper, helped)}</div>
+        <div><div className="text-sm font-semibold mb-1.5">למי?</div>{pick(helped, setHelped, helper)}</div>
+        <div>
+          <div className="text-sm font-semibold mb-1.5">במה?</div>
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder="למשל: עזרה בשיעורי בית בחשבון" className={inputCls} />
+        </div>
+        <p className="text-xs text-slate-500">שניהם מקבלים +{MENTOR_POINTS} מיד (בלי לחכות לאישור).</p>
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={onClose} className={btnGhost}>ביטול</button>
+          <button disabled={!helper || !helped} onClick={() => onSend(helper, helped, note)} className={`${btnPrimary} disabled:opacity-40`}>לרשום ✓</button>
+        </div>
+      </div>
+    </Sheet>
   )
 }
 

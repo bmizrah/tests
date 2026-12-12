@@ -126,6 +126,17 @@ export function afterAction(prev: AppState, next: AppState) {
     if (c.status === 'approved') out.push([[c.memberId], 'mine', { title: `⭐ אושר: ${c.title}`, body: `+${c.points} ${cur}${c.note ? ` · "${c.note}"` : ''}`, tag: `approved-${c.memberId}` }])
     else if (c.status === 'rejected') out.push([[c.memberId], 'mine', { title: `↩️ ${c.title} – עוד לא`, body: c.note || 'כדאי לבדוק מה חסר ולסמן שוב', tag: `rejected-${c.id}` }])
   }
+  // a parent changed their mind about something sent back
+  for (const c of changed(prev.completions, next.completions, (x) => x.status === 'rejected', (x) => x.status === 'approved')) {
+    out.push([[c.memberId], 'mine', { title: `⭐ אושר בכל זאת: ${c.title}`, body: `+${c.points} ${cur}`, tag: `approved-${c.memberId}` }])
+  }
+  // a parent recorded a mentoring session – both children get the coins
+  for (const c of newOnes(prev.completions, next.completions)) {
+    if (c.status === 'approved' && c.taskId === 'mentor') {
+      out.push([[c.memberId], 'mine', { title: `🤝 ${c.title}`, body: `+${c.points} ${cur} על העזרה ל${name(c.partnerId ?? '')} – כל הכבוד!`, tag: `mentor-${c.id}` }])
+      if (c.partnerId) out.push([[c.partnerId], 'mine', { title: `🤝 ${name(c.memberId)} עזר/ה לך`, body: `גם את/ה מקבל/ת +${c.points} ${cur}`, tag: `mentor-${c.id}-p` }])
+    }
+  }
   for (const p of changed(prev.purchases, next.purchases, (x) => x.status === 'requested', (x) => x.status === 'granted')) {
     out.push([[p.memberId], 'mine', { title: `🎁 קיבלת: ${p.title}`, body: 'תהנו!', tag: `granted-${p.id}` }])
   }
