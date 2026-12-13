@@ -18,9 +18,9 @@ import { cleanWord } from '../games/word'
 import type { Activity, AppState, Match, Reminder, Completion, FamilyGoal, LedgerEntry, Reward, ShoppingItem, Task, WalletSettings } from '../types'
 import { clockNow, syncClock } from '../lib/clock'
 
-export const MENTOR_POINTS = 20
+export const MENTOR_POINTS = 25
 /** The sibling who was helped gets less than the one who helped (parents' decision). */
-export const MENTOR_PARTNER_POINTS = 10
+export const MENTOR_PARTNER_POINTS = 15
 export const STUDY_SESSION_POINTS = 20
 
 const uid = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).replace(/-/g, '').slice(0, 12)
