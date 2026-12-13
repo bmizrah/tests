@@ -5,7 +5,7 @@ import { SwapAsk, SwapInbox } from '../components/Swaps'
 import { KidReminders } from '../components/Reminders'
 import { Avatar, Bar, BottomNav, Empty, Field, Section, Sheet, Toast, btnGhost, btnPrimary, inputCls, pal } from '../components/ui'
 import { children, coinsOf, dayKey, homeworkPoints, needsOk, taskPoints, levelInfo, levelTitle, pendingOf, rewardsFor, streakInfo, tasksFor, weekCompare, xpOf, type TodayItem } from '../lib/game'
-import { MENTOR_POINTS, useStore } from '../store'
+import { MENTOR_PARTNER_POINTS, MENTOR_POINTS, useStore } from '../store'
 import type { Member, Task } from '../types'
 import { Announcements, Family, KudosInbox } from './Family'
 import { Shopping } from './Shopping'
@@ -221,7 +221,7 @@ function MentorBox({ member, onSent }: { member: Member; onSent: () => void }) {
         <span className="text-3xl">🤝</span>
         <span className="flex-1">
           <span className="block font-bold">שעת מנטור</span>
-          <span className="block text-sm opacity-85">עזרת לאח או אחות? שניכם מקבלים +{MENTOR_POINTS}</span>
+          <span className="block text-sm opacity-85">עזרת לאח או אחות? את/ה +{MENTOR_POINTS}, והם +{MENTOR_PARTNER_POINTS}</span>
         </span>
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} title="🤝 שעת מנטור">

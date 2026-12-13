@@ -3,7 +3,7 @@ import { reducer, type Action } from './logic/reducer'
 import type { AppState } from './types'
 import { syncClock } from './lib/clock'
 
-export { MENTOR_POINTS, STUDY_SESSION_POINTS } from './logic/reducer'
+export { MENTOR_PARTNER_POINTS, MENTOR_POINTS, STUDY_SESSION_POINTS } from './logic/reducer'
 
 /**
  * Talks to the family server. Changes are applied on screen immediately, sent to the server,

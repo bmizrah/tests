@@ -19,6 +19,8 @@ import type { Activity, AppState, Match, Reminder, Completion, FamilyGoal, Ledge
 import { clockNow, syncClock } from '../lib/clock'
 
 export const MENTOR_POINTS = 20
+/** The sibling who was helped gets less than the one who helped (parents' decision). */
+export const MENTOR_PARTNER_POINTS = 10
 export const STUDY_SESSION_POINTS = 20
 
 const uid = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).replace(/-/g, '').slice(0, 12)
@@ -274,6 +276,7 @@ export function reducer(state: AppState, a: Action): AppState {
         partnerId: a.kidId,
         periodKey: dayKey(),
         points: MENTOR_POINTS,
+        partnerPoints: MENTOR_PARTNER_POINTS,
         status: 'pending',
         createdAt: clockNow(),
       }
@@ -303,6 +306,7 @@ export function reducer(state: AppState, a: Action): AppState {
         partnerId: a.kidId,
         periodKey: dayKey(),
         points: MENTOR_POINTS,
+        partnerPoints: MENTOR_PARTNER_POINTS,
         status: 'approved',
         createdAt: clockNow(),
         reviewedAt: clockNow(),

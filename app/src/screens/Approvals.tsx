@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Avatar, Empty, Section, Sheet, btnGhost, btnPrimary, inputCls } from '../components/ui'
 import { children, overdueHomework, tasksFor } from '../lib/game'
-import { MENTOR_POINTS, useStore } from '../store'
+import { MENTOR_PARTNER_POINTS, MENTOR_POINTS, useStore } from '../store'
 import type { Completion } from '../types'
 import { photoUrl } from '../browser/photo'
 import { clockNow } from '../lib/clock'
@@ -62,7 +62,7 @@ export function Approvals({ onManageRewards }: { onManageRewards?: () => void } 
                 <div className="flex-1 min-w-0">
                   <div className="font-semibold leading-snug">{c.photo && '📸 '}{c.title}</div>
                   <div className="text-sm text-slate-500">
-                    {m.name}{partner && ` ← עזר ל${partner.name}`} · +{c.points} {cur} · {timeAgo(c.createdAt)}
+                    {m.name}{partner && ` ← עזר ל${partner.name}`} · +{c.points} {cur}{partner && ` (ל${partner.name} +${c.partnerPoints ?? c.points})`} · {timeAgo(c.createdAt)}
                   </div>
                 </div>
                 <button onClick={() => setRejecting(c)} className="w-10 h-10 rounded-full bg-slate-100 shrink-0" aria-label="להחזיר">✕</button>
@@ -190,7 +190,7 @@ function History() {
                     <div className="flex-1 min-w-0">
                       <div className="font-semibold leading-snug break-words">{c.title}</div>
                       <div className="text-xs text-slate-500">
-                        {m?.name}{partner ? ` עזר/ה ל${partner.name}` : ''} · {ok ? (partner ? `+${c.points} לכל אחד` : `+${c.points}`) : 'בלי מטבעות'} · {when(c.reviewedAt ?? c.createdAt)}{by ? ` · ${ok ? 'אישר/ה' : 'החזיר/ה'}: ${by.name}` : ''}
+                        {m?.name}{partner ? ` עזר/ה ל${partner.name}` : ''} · {ok ? (partner ? `${m?.name} +${c.points}, ${partner.name} +${c.partnerPoints ?? c.points}` : `+${c.points}`) : 'בלי מטבעות'} · {when(c.reviewedAt ?? c.createdAt)}{by ? ` · ${ok ? 'אישר/ה' : 'החזיר/ה'}: ${by.name}` : ''}
                       </div>
                       {c.note && <div className="text-xs text-slate-600 mt-0.5">💬 "{c.note}"</div>}
                     </div>
@@ -205,7 +205,7 @@ function History() {
       {mentoring && <MentorSheet onClose={() => setMentoring(false)} onSend={async (teenId, kidId, note) => {
         setMentoring(false)
         if (await dispatch({ type: 'mentorGrant', teenId, kidId, note })) {
-          setAdded(`נרשם: ${byId(teenId)?.name} עזר/ה ל${byId(kidId)?.name} – +${MENTOR_POINTS} לכל אחד. מופיע כאן למטה.`)
+          setAdded(`נרשם: ${byId(teenId)?.name} עזר/ה ל${byId(kidId)?.name} – ${byId(teenId)?.name} +${MENTOR_POINTS}, ${byId(kidId)?.name} +${MENTOR_PARTNER_POINTS}. מופיע כאן למטה.`)
           setKid('all')
         }
       }} />}
@@ -238,7 +238,7 @@ function MentorSheet({ onClose, onSend }: { onClose: () => void; onSend: (teenId
           <div className="text-sm font-semibold mb-1.5">במה?</div>
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={80} placeholder="למשל: עזרה בשיעורי בית בחשבון" className={inputCls} />
         </div>
-        <p className="text-xs text-slate-500">שניהם מקבלים +{MENTOR_POINTS} מיד (בלי לחכות לאישור).</p>
+        <p className="text-xs text-slate-500">מי שעזר/ה מקבל/ת +{MENTOR_POINTS}, ומי שקיבל/ה עזרה +{MENTOR_PARTNER_POINTS} – מיד, בלי לחכות לאישור.</p>
         <div className="grid grid-cols-2 gap-2">
           <button onClick={onClose} className={btnGhost}>ביטול</button>
           <button disabled={!helper || !helped} onClick={() => onSend(helper, helped, note)} className={`${btnPrimary} disabled:opacity-40`}>לרשום ✓</button>

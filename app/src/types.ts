@@ -166,8 +166,10 @@ export interface Completion {
   taskId: string
   title: string
   memberId: string
-  /** Mentoring: the sibling who was helped – also gets the points. */
+  /** Mentoring: the sibling who was helped – also gets points. */
   partnerId?: string
+  /** Mentoring: what the helped sibling gets (less than the helper). Missing on old records = same as points. */
+  partnerPoints?: number
   /** daily → YYYY-MM-DD, weekly → W:YYYY-MM-DD (week start), once → "once" */
   periodKey: string
   points: number

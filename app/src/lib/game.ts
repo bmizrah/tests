@@ -224,11 +224,15 @@ export function homeworkPoints(task: Task, today = dayKey()): number {
 
 // ---------- points, levels, coins ----------
 
+/** What this member gets from a completion: the helped sibling of a mentoring session gets partnerPoints. */
+export const pointsFor = (c: Completion, memberId: string) =>
+  c.memberId === memberId ? c.points : c.partnerId === memberId ? (c.partnerPoints ?? c.points) : 0
+
 const credits = (c: Completion, memberId: string) =>
   c.status === 'approved' && (c.memberId === memberId || c.partnerId === memberId)
 
 export function xpOf(state: AppState, memberId: string, since = 0): number {
-  return state.completions.reduce((s, c) => (credits(c, memberId) && c.createdAt >= since ? s + c.points : s), 0)
+  return state.completions.reduce((s, c) => (credits(c, memberId) && c.createdAt >= since ? s + pointsFor(c, memberId) : s), 0)
 }
 
 export function spentOf(state: AppState, memberId: string): number {
@@ -241,7 +245,7 @@ export const coinsOf = (state: AppState, memberId: string) =>
 
 export function pendingOf(state: AppState, memberId: string): number {
   return state.completions.reduce(
-    (s, c) => (c.status === 'pending' && (c.memberId === memberId || c.partnerId === memberId) ? s + c.points : s),
+    (s, c) => (c.status === 'pending' && (c.memberId === memberId || c.partnerId === memberId) ? s + pointsFor(c, memberId) : s),
     0,
   )
 }
@@ -311,8 +315,8 @@ export function weekSummary(state: AppState, memberId: string, d = clockDate()) 
   for (const c of state.completions) {
     if (c.memberId !== memberId && c.partnerId !== memberId) continue
     if (c.createdAt >= start) {
-      if (c.status === 'approved') { done++; coins += c.points } else if (c.status === 'pending') { done++; waiting += c.points }
-    } else if (c.createdAt >= lastStart && c.status === 'approved') lastCoins += c.points
+      if (c.status === 'approved') { done++; coins += pointsFor(c, memberId) } else if (c.status === 'pending') { done++; waiting += pointsFor(c, memberId) }
+    } else if (c.createdAt >= lastStart && c.status === 'approved') lastCoins += pointsFor(c, memberId)
   }
   return { done, coins, waiting, lastCoins, ...streakInfo(state, memberId, dayKey(d)) }
 }
@@ -332,8 +336,8 @@ export function weekCompare(state: AppState, memberId: string) {
   let lastWeek = 0
   for (const c of state.completions) {
     if (!credits(c, memberId)) continue
-    if (c.createdAt >= thisStart) thisWeek += c.points
-    else if (c.createdAt >= lastStart) lastWeek += c.points
+    if (c.createdAt >= thisStart) thisWeek += pointsFor(c, memberId)
+    else if (c.createdAt >= lastStart) lastWeek += pointsFor(c, memberId)
   }
   return { thisWeek, lastWeek }
 }

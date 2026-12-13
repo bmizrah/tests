@@ -134,7 +134,7 @@ export function afterAction(prev: AppState, next: AppState) {
   for (const c of newOnes(prev.completions, next.completions)) {
     if (c.status === 'approved' && c.taskId === 'mentor') {
       out.push([[c.memberId], 'mine', { title: `🤝 ${c.title}`, body: `+${c.points} ${cur} על העזרה ל${name(c.partnerId ?? '')} – כל הכבוד!`, tag: `mentor-${c.id}` }])
-      if (c.partnerId) out.push([[c.partnerId], 'mine', { title: `🤝 ${name(c.memberId)} עזר/ה לך`, body: `גם את/ה מקבל/ת +${c.points} ${cur}`, tag: `mentor-${c.id}-p` }])
+      if (c.partnerId) out.push([[c.partnerId], 'mine', { title: `🤝 ${name(c.memberId)} עזר/ה לך`, body: `גם את/ה מקבל/ת +${c.partnerPoints ?? c.points} ${cur}`, tag: `mentor-${c.id}-p` }])
     }
   }
   for (const p of changed(prev.purchases, next.purchases, (x) => x.status === 'requested', (x) => x.status === 'granted')) {
