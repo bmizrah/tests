@@ -28,7 +28,7 @@ export function badgesOf(state: AppState, memberId: string): Badge[] {
   const granted = state.purchases.filter((p) => p.memberId === memberId && p.status === 'granted').length
   const kudosSent = (state.kudos ?? []).filter((k) => k.from === memberId).length
   const kudosGot = (state.kudos ?? []).filter((k) => k.to === memberId).length
-  const mentor = state.completions.filter((c) => c.taskId === 'mentor' && c.status === 'approved' && (c.memberId === memberId || c.partnerId === memberId)).length
+  const mentor = state.completions.filter((c) => c.taskId === 'mentor' && c.status === 'approved' && c.memberId === memberId).length // only the one who helped
   // A full week: something done on all 7 days of one Sunday–Saturday week.
   const perWeek = new Map<string, Set<string>>()
   for (const c of mine) {

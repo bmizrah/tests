@@ -157,6 +157,7 @@ function History() {
   const [open, setOpen] = useState(false)
   const [kid, setKid] = useState<string>('all')
   const [mentoring, setMentoring] = useState(false)
+  const [added, setAdded] = useState('')
   const byId = (id?: string) => state.members.find((m) => m.id === id)
   const since = clockNow() - 7 * 864e5
   const list = useMemo(() => state.completions
@@ -166,19 +167,20 @@ function History() {
   const when = (ms: number) => { const d = new Date(ms); return `${['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'][d.getDay()]} ${d.getDate()}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
   const kids = children(state)
   return (
-    <Section title="🕓 מה אושר ומה הוחזר" aside={<button className="text-xs text-indigo-600" onClick={() => setOpen(!open)}>{open ? 'להסתיר' : `7 ימים אחרונים (${list.length}) ←`}</button>}>
+    <Section title="🕓 מה אושר ומה הוחזר" aside={<button className="text-xs text-indigo-600" onClick={() => setOpen(!open)}>{open ? 'להסתיר' : `כל 7 הימים (${list.length}) ←`}</button>}>
       <button onClick={() => setMentoring(true)} className="w-full mb-2 rounded-2xl bg-violet-50 border border-violet-200 text-violet-800 font-semibold py-2.5 text-sm">🤝 לרשום שעת מנטור (מישהו עזר לאח/אחות)</button>
-      {open && (
+      {added && <p className="mb-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-semibold px-3 py-2">✅ {added}</p>}
+      {(
         <>
-          <div className="flex gap-1.5 mb-2 overflow-x-auto">
+          {open && <div className="flex gap-1.5 mb-2 overflow-x-auto">
             {[{ id: 'all', name: 'כולם' }, ...kids].map((k) => (
               <button key={k.id} onClick={() => setKid(k.id)} className={`shrink-0 rounded-full px-3 py-1 text-xs font-semibold ${kid === k.id ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-600'}`}>{k.name}</button>
             ))}
-          </div>
+          </div>}
           {rejected > 0 && <p className="text-xs text-slate-500 mb-2 px-1">↩️ {rejected} הוחזרו. אם הוחזר בטעות – "לאשר בכל זאת".</p>}
           <div className="grid grid-cols-1 gap-1.5">
             {list.length === 0 && <Empty>אין כלום בשבוע האחרון</Empty>}
-            {list.map((c) => {
+            {(open ? list : list.slice(0, 3)).map((c) => {
               const m = byId(c.memberId), partner = byId(c.partnerId), by = byId(c.reviewedBy)
               const ok = c.status === 'approved'
               return (
@@ -188,7 +190,7 @@ function History() {
                     <div className="flex-1 min-w-0">
                       <div className="font-semibold leading-snug break-words">{c.title}</div>
                       <div className="text-xs text-slate-500">
-                        {m?.name}{partner ? ` ← עזר/ה ל${partner.name}` : ''} · {ok ? `+${c.points}` : 'בלי מטבעות'} · {when(c.reviewedAt ?? c.createdAt)}{by ? ` · ${ok ? 'אישר/ה' : 'החזיר/ה'}: ${by.name}` : ''}
+                        {m?.name}{partner ? ` עזר/ה ל${partner.name}` : ''} · {ok ? (partner ? `+${c.points} לכל אחד` : `+${c.points}`) : 'בלי מטבעות'} · {when(c.reviewedAt ?? c.createdAt)}{by ? ` · ${ok ? 'אישר/ה' : 'החזיר/ה'}: ${by.name}` : ''}
                       </div>
                       {c.note && <div className="text-xs text-slate-600 mt-0.5">💬 "{c.note}"</div>}
                     </div>
@@ -200,7 +202,13 @@ function History() {
           </div>
         </>
       )}
-      {mentoring && <MentorSheet onClose={() => setMentoring(false)} onSend={(teenId, kidId, note) => { dispatch({ type: 'mentorGrant', teenId, kidId, note }); setMentoring(false) }} />}
+      {mentoring && <MentorSheet onClose={() => setMentoring(false)} onSend={async (teenId, kidId, note) => {
+        setMentoring(false)
+        if (await dispatch({ type: 'mentorGrant', teenId, kidId, note })) {
+          setAdded(`נרשם: ${byId(teenId)?.name} עזר/ה ל${byId(kidId)?.name} – +${MENTOR_POINTS} לכל אחד. מופיע כאן למטה.`)
+          setKid('all')
+        }
+      }} />}
     </Section>
   )
 }
