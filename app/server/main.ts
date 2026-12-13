@@ -14,7 +14,7 @@ import { syncClock } from '../src/lib/clock'
 import { extname, join, normalize, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
-import { ACTION_TYPES, completeProblem, migrate, reducer, requiresParent, type Action } from '../src/logic/reducer'
+import { ACTION_TYPES, actorOf, completeProblem, migrate, reducer, requiresParent, type Action } from '../src/logic/reducer'
 import { createSeed } from '../src/seed'
 import { dayOf, parseFredCsv } from '../src/lib/market'
 import { shufersalCode } from '../src/lib/shufersalCart'
@@ -22,6 +22,7 @@ import type { AgendaItem, AppState, FamilyCoupon } from '../src/types'
 import { DATE, TIME } from '../src/lib/schedule'
 import {
   clientIp, getSession, isConfigured, login, logout, changePin, parentLogin, parentLogout, sessionCookie, tooManyAttempts, writeConfig,
+  lockedKids, memberLogin, setKidPin,
   type Session,
 } from './auth'
 import { DATA_DIR, kvGet, kvSet } from './db'
@@ -299,7 +300,22 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
 
   switch (`${method} ${path}`) {
     case 'GET /api/me':
-      return send(res, 200, { parentId: session.parentId })
+      return send(res, 200, { parentId: session.parentId, memberId: session.memberId, locked: lockedKids() })
+    case 'POST /api/member': {
+      // A child opens their screen on this device: their code, or a parent's PIN (a parent may look at any child).
+      if (tooManyAttempts(ip)) return send(res, 429, { error: 'יותר מדי ניסיונות. נסו שוב בעוד רבע שעה' })
+      const { memberId, pin } = await readJson(req)
+      if (!state.members.some((m) => m.id === memberId && m.role !== 'parent')) return send(res, 400, { error: 'בקשה לא תקינה' })
+      if (!memberLogin(session, memberId as string, typeof pin === 'string' ? pin : '', ip)) return send(res, 401, { error: 'קוד שגוי' })
+      return send(res, 200, { memberId })
+    }
+    case 'POST /api/kidpin': {
+      if (!session.parentId) return send(res, 403, { error: 'רק הורה' })
+      const { memberId, pin } = await readJson(req)
+      if (!state.members.some((m) => m.id === memberId && m.role !== 'parent')) return send(res, 400, { error: 'בקשה לא תקינה' })
+      if (setKidPin(memberId as string, typeof pin === 'string' ? pin : null) === 'invalid') return send(res, 400, { error: 'קוד: 4–8 ספרות' })
+      return send(res, 200, { locked: lockedKids() })
+    }
     case 'POST /api/logout':
       logout(session)
       return send(res, 200, { ok: true }, { 'Set-Cookie': sessionCookie('', isHttps(req)).replace(/Max-Age=\d+/, 'Max-Age=0') })
@@ -446,6 +462,12 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string) {
 function handleAction(res: ServerResponse, session: Session, action: Action) {
   if (!action || typeof action !== 'object' || !ACTION_TYPES.has(action.type)) return send(res, 400, { error: 'פעולה לא מוכרת' })
   if (requiresParent(action) && !session.parentId) return send(res, 403, { error: 'צריך אישור הורה (PIN)' })
+  // 🔑 A child with a code: only the device signed in as them (or a parent) acts for them.
+  const actor = actorOf(state, action)
+  if (actor && !session.parentId && session.memberId !== actor && lockedKids().includes(actor)) {
+    const name = state.members.find((m) => m.id === actor)?.name ?? ''
+    return send(res, 403, { error: `צריך להיכנס עם הקוד של ${name}`, code: 'member' })
+  }
   // Parent actions are recorded under the parent who is actually signed in.
   if (action.type === 'shopCheckout') action.memberId = session.parentId!
   if (['payAllowance', 'payout', 'nudge', 'adjust', 'resolveMoneyRequest', 'giveExtra', 'announce', 'review', 'mentorGrant'].includes(action.type)) (action as { by: string }).by = session.parentId!

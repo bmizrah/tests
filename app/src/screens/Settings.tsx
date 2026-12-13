@@ -28,6 +28,7 @@ export function Settings({ onClose }: { onClose: () => void }) {
     <Sheet open onClose={onClose} title="⚙️ הגדרות">
       {me && <PushSettings member={me} />}
       <ChangePin />
+      <KidCodes />
       <p className="text-xs text-slate-500 bg-slate-100 rounded-xl px-3 py-2 mb-4">🎁 הפרסים עברו ללשונית <b>משימות</b> ← <b>פרסים</b>.</p>
       <Section title="שם המטבע">
         <input className={inputCls} value={currency} onChange={(e) => setCurrency(e.target.value)} placeholder="למשל: מיזרחים" />
@@ -123,6 +124,55 @@ function ChangePin() {
           </div>
         </div>
       )}
+    </Section>
+  )
+}
+
+/** 🔑 A code per child, so siblings can't open each other's screen. A parent's PIN opens any child. */
+function KidCodes() {
+  const { state, locked, refreshMe } = useStore()
+  const [editing, setEditing] = useState<string | null>(null)
+  const [code, setCode] = useState('')
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const send = async (memberId: string, pin: string | null, done: string) => {
+    setBusy(true)
+    const r = await api<{ error?: string }>('/api/kidpin', { method: 'POST', json: { memberId, pin } })
+    setBusy(false)
+    if (r.ok) { setMsg({ ok: true, text: done }); setEditing(null); setCode(''); void refreshMe() }
+    else setMsg({ ok: false, text: r.data.error ?? 'לא הצלחנו לשמור' })
+  }
+  return (
+    <Section title="🔑 קודים לילדים">
+      <p className="text-xs text-slate-500 mb-2 px-1">לכל ילד קוד משלו, כדי שאחים לא ייכנסו אחד לשני. נכנסים פעם אחת בכל טלפון. עם הקוד שלכם (ההורים) אפשר להיכנס לכל ילד.</p>
+      {msg && <div className={`text-sm rounded-xl p-2 mb-2 ${msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-700'}`}>{msg.text}</div>}
+      <div className="grid grid-cols-1 gap-2">
+        {children(state).map((k) => {
+          const has = locked.includes(k.id)
+          return (
+            <div key={k.id} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-2.5">
+              <div className="flex items-center gap-2">
+                <Avatar member={k} size="sm" />
+                <span className="font-semibold flex-1 min-w-0">{k.name}</span>
+                <span className={`text-xs rounded-full px-2 py-0.5 ${has ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'}`}>{has ? '🔑 יש קוד' : 'בלי קוד'}</span>
+                {editing !== k.id && <button className="text-xs text-indigo-600 font-semibold" onClick={() => { setEditing(k.id); setCode(''); setMsg(null) }}>{has ? 'להחליף' : 'לקבוע'}</button>}
+              </div>
+              {editing === k.id && (
+                <div className="mt-2 grid gap-2">
+                  <input inputMode="numeric" autoComplete="off" maxLength={8} className={`${inputCls} text-center text-xl tracking-[.4em]`} value={code}
+                    onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} placeholder="4 ספרות" autoFocus />
+                  <p className="text-xs text-slate-500">תגידו את הקוד רק ל{k.name}. אחרי החלפה, צריך להקליד אותו שוב בטלפון של {k.name}.</p>
+                  <div className="flex gap-2">
+                    <button className={`${btnPrimary} flex-1`} disabled={!/^\d{4,8}$/.test(code) || busy} onClick={() => send(k.id, code, `✓ נשמר קוד ל${k.name}`)}>{busy ? 'שומר…' : 'לשמור'}</button>
+                    {has && <button className={btnGhost} disabled={busy} onClick={() => send(k.id, null, `הקוד של ${k.name} הוסר`)}>להסיר קוד</button>}
+                    <button className={btnGhost} onClick={() => setEditing(null)}>ביטול</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
     </Section>
   )
 }

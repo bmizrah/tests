@@ -133,6 +133,25 @@ const money = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n 
 
 const entry = (e: Omit<LedgerEntry, 'id' | 'at'>): LedgerEntry => ({ ...e, id: uid(), at: clockNow() })
 
+/**
+ * The child an action is done as – the server checks it against the child the device signed in as
+ * (only for children with a code). Shared things (shopping quantities, rides…) have no actor.
+ */
+export function actorOf(state: AppState, a: Action): string | undefined {
+  switch (a.type) {
+    case 'complete': case 'addTest': case 'swapAnswer': case 'swapCancel': case 'editHomework': case 'buy': case 'shopAdd':
+    case 'convertCoins': case 'deposit': case 'setSavingsGoal': case 'requestMoney': case 'announceSeen': case 'setProfile':
+    case 'reminderCheck': case 'reminderDone': case 'matchAnswer': case 'matchMove': case 'matchLeave': case 'matchSetup': case 'matchRematch':
+      return a.memberId
+    case 'mentor': return a.teenId
+    case 'swapAsk': case 'sendKudos': case 'matchInvite': return a.from
+    case 'addTask': return a.task.createdBy
+    case 'undo': return state.completions.find((c) => c.id === a.completionId)?.memberId
+    case 'depositWithdraw': return state.deposits.find((d) => d.id === a.depositId)?.memberId
+    default: return undefined
+  }
+}
+
 /** addTask is parent-only, except a child adding their own homework. */
 export function requiresParent(a: Action): boolean {
   if (a.type === 'addTask') return !(a.task.kind === 'homework' && a.task.assignees.length === 1 && a.task.assignees[0] === a.task.createdBy)

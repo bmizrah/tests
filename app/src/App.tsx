@@ -59,21 +59,23 @@ function Fallback({ status, retry }: { status: string; retry: () => void }) {
 }
 
 function PinSheet({ member, onClose, onOk }: { member: Member | null; onClose: () => void; onOk: () => void }) {
-  const { enterParent } = useStore()
+  const { enterParent, enterMember } = useStore()
+  const kid = member?.role !== 'parent'
   const [pin, setPin] = useState('')
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => { setPin(''); setErr(null) }, [member])
   if (!member) return null
   const submit = async () => {
-    const e = await enterParent(member.id, pin)
+    const e = kid ? await enterMember(member.id, pin) : await enterParent(member.id, pin)
     if (e) { setErr(e); setPin('') } else onOk()
   }
   return (
-    <Sheet open onClose={onClose} title={`🔒 ${member.name} – קוד הורה`}>
+    <Sheet open onClose={onClose} title={kid ? `🔑 הקוד של ${member.name}` : `🔒 ${member.name} – קוד הורה`}>
       <form onSubmit={(e) => { e.preventDefault(); void submit() }} className="grid gap-3">
         <input className={`${inputCls} text-center text-2xl tracking-[.5em]`} inputMode="numeric" type="password" autoComplete="off"
           value={pin} onChange={(e) => { setPin(e.target.value.replace(/\D/g, '').slice(0, 8)); setErr(null) }} autoFocus />
         {err && <div className="text-rose-600 text-sm text-center">{err}</div>}
+        {kid && <p className="text-xs text-slate-500 text-center">הורה? אפשר להיכנס גם עם הקוד שלך</p>}
         <button className={btnPrimary} disabled={pin.length < 4}>כניסה</button>
       </form>
     </Sheet>
@@ -81,8 +83,9 @@ function PinSheet({ member, onClose, onOk }: { member: Member | null; onClose: (
 }
 
 function Picker({ onPick }: { onPick: (id: string) => void }) {
-  const { state, parentId } = useStore()
+  const { state, parentId, boundId, locked } = useStore()
   const [pinFor, setPinFor] = useState<Member | null>(null)
+  const needsCode = (m: Member) => (m.role === 'parent' ? parentId !== m.id : locked.includes(m.id) && boundId !== m.id)
   return (
     <Splash>
       <p className="text-slate-500 -mt-4 mb-6">מי נכנס?</p>
@@ -91,12 +94,12 @@ function Picker({ onPick }: { onPick: (id: string) => void }) {
           const lvl = levelInfo(xpOf(state, m.id)).level
           return (
             <button key={m.id}
-              onClick={() => (m.role === 'parent' && parentId !== m.id ? setPinFor(m) : onPick(m.id))}
+              onClick={() => (needsCode(m) ? setPinFor(m) : onPick(m.id))}
               className="bg-white rounded-3xl p-5 shadow-sm flex flex-col items-center gap-2 active:scale-95 transition">
               <Avatar member={m} size="lg" />
               <span className="font-bold text-lg">{m.name}</span>
               <span className="text-xs text-slate-500">
-                {m.role === 'parent' ? 'הורה 🔒' : `רמה ${lvl} · 🪙 ${coinsOf(state, m.id)}`}
+                {m.role === 'parent' ? 'הורה 🔒' : `${needsCode(m) ? '🔑 ' : ''}רמה ${lvl} · 🪙 ${coinsOf(state, m.id)}`}
               </span>
             </button>
           )
@@ -108,7 +111,7 @@ function Picker({ onPick }: { onPick: (id: string) => void }) {
 }
 
 function Shell() {
-  const { state, parentId, exitParent, error } = useStore()
+  const { state, parentId, exitParent, boundId, locked, error } = useStore()
   const [who, setWho] = useState<string | null>(() => {
     try { return localStorage.getItem(WHO) } catch { return null }
   })
@@ -140,7 +143,8 @@ function Shell() {
 
   const member = state.members.find((m) => m.id === who)
   // Parent mode expired (or never unlocked on this device) → back to the picker.
-  const locked = member?.role === 'parent' && parentId !== member.id
+  // A child with a code who isn't the one signed in on this device → the picker asks for the code.
+  const closed = member?.role === 'parent' ? parentId !== member.id : !!member && locked.includes(member.id) && boundId !== member.id
   const back = () => {
     if (member?.role === 'parent') void exitParent()
     setWho(null)
@@ -156,7 +160,7 @@ function Shell() {
         </div>
       )}
       <div key={today}>
-        {!member || locked ? <Picker onPick={setWho} />
+        {!member || closed ? <Picker onPick={setWho} />
           : member.role === 'parent' ? <ParentApp member={member} onSwitch={back} />
           : <ChildApp key={member.id} member={member} onSwitch={back} />}
       </div>

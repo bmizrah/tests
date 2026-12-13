@@ -36,6 +36,9 @@ db.exec(`
   );
 `)
 
+// Added later: which child this device signed in as (children with a code).
+try { db.exec('ALTER TABLE sessions ADD COLUMN member_id TEXT') } catch { /* already there */ }
+
 const getStmt = db.prepare('SELECT value FROM kv WHERE key = ?')
 const setStmt = db.prepare('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
 
